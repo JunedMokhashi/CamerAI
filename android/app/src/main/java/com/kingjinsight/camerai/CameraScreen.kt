@@ -53,6 +53,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -130,6 +131,7 @@ fun CameraScreen() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val preferences = remember(context) { context.getSharedPreferences("camera_settings", Context.MODE_PRIVATE) }
 
     val previewView = remember {
         PreviewView(context).apply {
@@ -162,7 +164,7 @@ fun CameraScreen() {
     var inferenceMs by remember { mutableLongStateOf(0L) }
     var gain by remember { mutableFloatStateOf(0f) }
     var heads by remember { mutableStateOf<List<Box>>(emptyList()) }
-    var autoCapture by remember { mutableStateOf(true) }
+    var autoCapture by remember(preferences) { mutableStateOf(preferences.getBoolean("auto_capture", true)) }
     var capturing by remember { mutableStateOf(false) }
     var frozen by remember { mutableStateOf<Bitmap?>(null) }
     var lastPhoto by remember { mutableStateOf<Uri?>(null) }
@@ -202,9 +204,9 @@ fun CameraScreen() {
         rampCamera()
     }
 
-    fun capture() {
+    fun capture(automatic: Boolean = false) {
         val cam = camera ?: return
-        if (capturing) return
+        if (capturing || (automatic && !motion.isAutoCaptureCalm(GuidanceEngine.HOLD_MS))) return
         capturing = true
         zoomRamp?.cancel()
         captureScale = max(userZoom, frameZoom) / frameZoom
@@ -216,6 +218,7 @@ fun CameraScreen() {
                     cam.cameraControl.setZoomRatio(userZoom).await()
                     delay(400)
                 }
+                if (automatic && !motion.isAutoCaptureCalm(GuidanceEngine.HOLD_MS)) return@launch
                 lastPhoto = takePicture(context, imageCapture)
                 Toast.makeText(context, context.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
@@ -325,8 +328,8 @@ fun CameraScreen() {
     // tick is the timestamp of the latest sensor/analysis update and drives recomposition.
     val guidance = engine.update(viewZoom, minZoom, motion.rotation, motion.steady, tick)
 
-    LaunchedEffect(guidance.hold >= 1f) {
-        if (guidance.hold >= 1f && autoCapture) capture()
+    LaunchedEffect(guidance.hold >= 1f, autoCapture, tick) {
+        if (guidance.hold >= 1f && autoCapture) capture(automatic = true)
     }
 
     Column(
@@ -385,16 +388,22 @@ fun CameraScreen() {
         ) {
             Thumbnail(lastPhoto, context)
             Shutter(if (guidance.phase == Phase.Aligned && autoCapture) guidance.hold else 0f) { capture() }
-            Text(
-                stringResource(if (autoCapture) R.string.auto_capture_on else R.string.auto_capture_off),
-                color = if (autoCapture) Amber else Color.White,
-                fontSize = 13.sp, lineHeight = 16.sp,
+            Row(
                 modifier = Modifier
-                    .width(56.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable { autoCapture = !autoCapture }
-                    .padding(8.dp),
-            )
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Auto capture", color = Color.White, fontSize = 12.sp)
+                Switch(
+                    checked = autoCapture,
+                    onCheckedChange = { enabled ->
+                        autoCapture = enabled
+                        preferences.edit().putBoolean("auto_capture", enabled).apply()
+                    },
+                )
+            }
         }
     }
 }
