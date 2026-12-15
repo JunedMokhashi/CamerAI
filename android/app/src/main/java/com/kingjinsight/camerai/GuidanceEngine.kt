@@ -19,12 +19,22 @@ class Suggestion(
 
 enum class Phase { Searching, Good, Guiding, Aligned }
 
+/** Which way to move the phone; the UI turns this into text. [TurnBack]: the target is behind the camera. */
+enum class PanHint { TurnBack, Left, Right, Up, Down, UpLeft, UpRight, DownLeft, DownRight }
+
+/** What to do with the zoom; the UI turns this into text. [ZoomIn] and [ZoomOut] carry the target zoom ratio. */
+sealed interface ZoomHint {
+    data class ZoomIn(val ratio: Float) : ZoomHint
+    data class ZoomOut(val ratio: Float) : ZoomHint
+    data object StepBack : ZoomHint
+}
+
 data class Guidance(
     val phase: Phase,
     /** Target framing in view-normalized coordinates. */
     val box: Box? = null,
-    val pan: String? = null,
-    val zoom: String? = null,
+    val pan: PanHint? = null,
+    val zoom: ZoomHint? = null,
     val targetZoom: Float? = null,
     /** 0..1 while holding an aligned framing before auto capture. */
     val hold: Float = 0f,
@@ -99,7 +109,7 @@ class GuidanceEngine(var lens: Lens = Lens.DEFAULT) {
                 return Guidance(Phase.Searching)
             }
         }
-        if (box == null) return Guidance(Phase.Guiding, pan = "转回拍摄方向")
+        if (box == null) return Guidance(Phase.Guiding, pan = PanHint.TurnBack)
         val dx = box.cx - 0.5f
         val dy = box.cy - 0.5f
         val panOk = abs(dx) < PAN_TOL && abs(dy) < PAN_TOL
@@ -112,20 +122,32 @@ class GuidanceEngine(var lens: Lens = Lens.DEFAULT) {
             return Guidance(Phase.Aligned, box, targetZoom = t.zoom,
                 hold = ((nowMs - alignedSince) / HOLD_MS.toFloat()).coerceIn(0f, 1f))
         }
-        val pan = if (panOk) null else panText(dx, dy)
-        val zoom = when {
+        val pan: PanHint? = if (panOk) null else panHint(dx, dy)
+        val zoom: ZoomHint? = when {
             zoomOk -> null
-            box.w < 1f -> "放大到 %.1f×".format(t.zoom)
-            canZoomOut -> "缩小到 %.1f×".format(t.zoom)
-            else -> "后退一步"
+            box.w < 1f -> ZoomHint.ZoomIn(t.zoom)
+            canZoomOut -> ZoomHint.ZoomOut(t.zoom)
+            else -> ZoomHint.StepBack
         }
         return Guidance(Phase.Guiding, box, pan, zoom, t.zoom)
     }
 
-    private fun panText(dx: Float, dy: Float): String {
-        val h = if (abs(dx) >= PAN_TOL) (if (dx > 0) "右" else "左") else ""
-        val v = if (abs(dy) >= PAN_TOL) (if (dy > 0) "下" else "上") else ""
-        return "向$h$v" + "移动"
+    /** Only called when the target is off-center by at least [PAN_TOL] on some axis; y grows downward. */
+    private fun panHint(dx: Float, dy: Float): PanHint {
+        val right = abs(dx) >= PAN_TOL && dx > 0
+        val left = abs(dx) >= PAN_TOL && dx <= 0
+        val down = abs(dy) >= PAN_TOL && dy > 0
+        val up = abs(dy) >= PAN_TOL && dy <= 0
+        return when {
+            up && left -> PanHint.UpLeft
+            up && right -> PanHint.UpRight
+            down && left -> PanHint.DownLeft
+            down && right -> PanHint.DownRight
+            left -> PanHint.Left
+            right -> PanHint.Right
+            up -> PanHint.Up
+            else -> PanHint.Down
+        }
     }
 
     companion object {

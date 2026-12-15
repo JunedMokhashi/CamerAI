@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 
@@ -41,7 +42,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                     Text(
-                        "需要相机权限，点此授权",
+                        stringResource(R.string.camera_permission_needed),
                         color = Color.White,
                         modifier = Modifier
                             .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(20.dp))

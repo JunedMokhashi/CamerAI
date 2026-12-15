@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">CamerAI</string>
+
+    <string name="camera_permission_needed">需要相机权限，点此授权</string>
+
+    <string name="toast_saved">已保存到 相册/CamerAI</string>
+    <string name="toast_capture_failed">拍摄失败：%1$s</string>
+
+    <!-- Debug line: lens zoom range, viewfinder zoom, camera zoom, inference ms, score gain -->
+    <string name="debug_line">镜头 %1$.1f–%2$.0f× · 取景 %3$.2f× · 相机 %4$.2f× · %5$dms · Δ%6$.2f</string>
+
+    <string name="auto_capture_on">自动拍\n开</string>
+    <string name="auto_capture_off">自动拍\n关</string>
+
+    <string name="hint_analyzing">正在分析构图…</string>
+    <string name="hint_good">取景合适，可以拍摄</string>
+    <string name="hint_aligned_auto">保持稳定，即将拍摄</string>
+    <string name="hint_aligned_manual">已对齐，按快门</string>
+    <string name="hint_reframe">已锁定 · 重新取景</string>
+
+    <string name="pan_turn_back">转回拍摄方向</string>
+    <string name="pan_left">向左移动</string>
+    <string name="pan_right">向右移动</string>
+    <string name="pan_up">向上移动</string>
+    <string name="pan_down">向下移动</string>
+    <string name="pan_up_left">向左上移动</string>
+    <string name="pan_up_right">向右上移动</string>
+    <string name="pan_down_left">向左下移动</string>
+    <string name="pan_down_right">向右下移动</string>
+
+    <string name="zoom_in_to">放大到 %1$.1f×</string>
+    <string name="zoom_out_to">缩小到 %1$.1f×</string>
+    <string name="zoom_step_back">后退一步</string>
+    <string name="zoom_align">对准 %1$.1f×</string>
+</resources>

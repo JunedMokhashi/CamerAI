@@ -1,3 +1,35 @@
 <resources>
     <string name="app_name">CamerAI</string>
+
+    <string name="camera_permission_needed">Camera permission needed — tap to grant</string>
+
+    <string name="toast_saved">Saved to Gallery/CamerAI</string>
+    <string name="toast_capture_failed">Capture failed: %1$s</string>
+
+    <!-- Debug line: lens zoom range, viewfinder zoom, camera zoom, inference ms, score gain -->
+    <string name="debug_line">Lens %1$.1f–%2$.0f× · View %3$.2f× · Camera %4$.2f× · %5$dms · Δ%6$.2f</string>
+
+    <string name="auto_capture_on">Auto\nON</string>
+    <string name="auto_capture_off">Auto\nOFF</string>
+
+    <string name="hint_analyzing">Analyzing composition…</string>
+    <string name="hint_good">Framing looks good, ready to shoot</string>
+    <string name="hint_aligned_auto">Hold steady, capturing soon</string>
+    <string name="hint_aligned_manual">Aligned, press the shutter</string>
+    <string name="hint_reframe">Locked · Reframe</string>
+
+    <string name="pan_turn_back">Turn back toward the framing</string>
+    <string name="pan_left">Move left</string>
+    <string name="pan_right">Move right</string>
+    <string name="pan_up">Move up</string>
+    <string name="pan_down">Move down</string>
+    <string name="pan_up_left">Move up and left</string>
+    <string name="pan_up_right">Move up and right</string>
+    <string name="pan_down_left">Move down and left</string>
+    <string name="pan_down_right">Move down and right</string>
+
+    <string name="zoom_in_to">Zoom in to %1$.1f×</string>
+    <string name="zoom_out_to">Zoom out to %1$.1f×</string>
+    <string name="zoom_step_back">Step back</string>
+    <string name="zoom_align">Align %1$.1f×</string>
 </resources>

@@ -113,8 +113,18 @@ class GeometryTest {
         repeat(GuidanceEngine.LOCK_FRAMES) { engine.onSuggestion(s) }
         val g = engine.update(userZoom = 1f, minZoom = 1f, rotation = identity, steady = true, nowMs = 0)
         assertEquals(Phase.Guiding, g.phase)
-        assertEquals("向右移动", g.pan)
-        assertEquals("放大到 1.7×", g.zoom)
+        assertEquals(PanHint.Right, g.pan)
+        val zoom = g.zoom as ZoomHint.ZoomIn
+        assertEquals(1f / 0.6f, zoom.ratio, 0.05f)
+    }
+
+    @Test
+    fun panHintCombinesBothAxes() {
+        val engine = GuidanceEngine(lens)
+        val s = Suggestion(Box(0.25f, 0.75f, 0.6f, 0.6f), gain = 1f, cameraZoom = 1f, rotation = identity, steady = true)
+        repeat(GuidanceEngine.LOCK_FRAMES) { engine.onSuggestion(s) }
+        // Target is left of and below center (view y grows downward).
+        assertEquals(PanHint.DownLeft, engine.update(1f, 1f, identity, true, 0).pan)
     }
 
     @Test
@@ -151,6 +161,7 @@ class GeometryTest {
         repeat(GuidanceEngine.LOCK_FRAMES) { engine.onSuggestion(s) }
         val away = yawRight(Math.PI.toFloat())
         assertEquals(Phase.Guiding, engine.update(1f, 1f, away, true, 0).phase)
+        assertEquals(PanHint.TurnBack, engine.update(1f, 1f, away, true, 0).pan)
         assertEquals(Phase.Guiding, engine.update(1f, 1f, away, true, GuidanceEngine.LOST_MS).phase)
         assertEquals(Phase.Searching, engine.update(1f, 1f, away, true, GuidanceEngine.LOST_MS + 1).phase)
     }

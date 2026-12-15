@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -216,9 +217,9 @@ fun CameraScreen() {
                     delay(400)
                 }
                 lastPhoto = takePicture(context, imageCapture)
-                Toast.makeText(context, "已保存到 相册/CamerAI", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.toast_saved), Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
-                Toast.makeText(context, "拍摄失败：${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.getString(R.string.toast_capture_failed, e.message), Toast.LENGTH_LONG).show()
             } finally {
                 runCatching { cam.cameraControl.setZoomRatio(cameraZoom).await() }
                 zoomChangedAt = SystemClock.elapsedRealtime()
@@ -363,7 +364,7 @@ fun CameraScreen() {
             Canvas(Modifier.fillMaxSize()) { drawOverlay(guidance, heads, horizon) }
             HintChip(guidance, autoCapture, onReframe = { engine.reset() }, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
             Text(
-                "镜头 %.1f–%.0f× · 取景 %.2f× · 相机 %.2f× · %dms · Δ%.2f".format(minZoom, maxZoom, viewZoom, frameZoom, inferenceMs, gain),
+                stringResource(R.string.debug_line, minZoom, maxZoom, viewZoom, frameZoom, inferenceMs, gain),
                 color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
             )
@@ -385,7 +386,7 @@ fun CameraScreen() {
             Thumbnail(lastPhoto, context)
             Shutter(if (guidance.phase == Phase.Aligned && autoCapture) guidance.hold else 0f) { capture() }
             Text(
-                if (autoCapture) "自动拍\n开" else "自动拍\n关",
+                stringResource(if (autoCapture) R.string.auto_capture_on else R.string.auto_capture_off),
                 color = if (autoCapture) Amber else Color.White,
                 fontSize = 13.sp, lineHeight = 16.sp,
                 modifier = Modifier
@@ -473,10 +474,10 @@ private fun DrawScope.drawLevel(h: Horizon, center: Offset) {
 @Composable
 private fun HintChip(g: Guidance, autoCapture: Boolean, onReframe: () -> Unit, modifier: Modifier) {
     val text = when (g.phase) {
-        Phase.Searching -> "正在分析构图…"
-        Phase.Good -> "取景合适，可以拍摄"
-        Phase.Guiding -> listOfNotNull(g.pan, g.zoom).joinToString(" · ")
-        Phase.Aligned -> if (autoCapture) "保持稳定，即将拍摄" else "已对齐，按快门"
+        Phase.Searching -> stringResource(R.string.hint_analyzing)
+        Phase.Good -> stringResource(R.string.hint_good)
+        Phase.Guiding -> listOfNotNull(g.pan?.label(), g.zoom?.label()).joinToString(" · ")
+        Phase.Aligned -> stringResource(if (autoCapture) R.string.hint_aligned_auto else R.string.hint_aligned_manual)
     }
     val color = when (g.phase) {
         Phase.Aligned, Phase.Good -> Green
@@ -492,7 +493,7 @@ private fun HintChip(g: Guidance, autoCapture: Boolean, onReframe: () -> Unit, m
         )
         if (g.phase == Phase.Guiding || g.phase == Phase.Aligned) {
             Text(
-                "已锁定 · 重新取景", color = Color.White, fontSize = 12.sp,
+                stringResource(R.string.hint_reframe), color = Color.White, fontSize = 12.sp,
                 modifier = Modifier
                     .padding(top = 6.dp)
                     .clip(RoundedCornerShape(14.dp))
@@ -502,6 +503,28 @@ private fun HintChip(g: Guidance, autoCapture: Boolean, onReframe: () -> Unit, m
             )
         }
     }
+}
+
+@Composable
+private fun PanHint.label(): String = stringResource(
+    when (this) {
+        PanHint.TurnBack -> R.string.pan_turn_back
+        PanHint.Left -> R.string.pan_left
+        PanHint.Right -> R.string.pan_right
+        PanHint.Up -> R.string.pan_up
+        PanHint.Down -> R.string.pan_down
+        PanHint.UpLeft -> R.string.pan_up_left
+        PanHint.UpRight -> R.string.pan_up_right
+        PanHint.DownLeft -> R.string.pan_down_left
+        PanHint.DownRight -> R.string.pan_down_right
+    }
+)
+
+@Composable
+private fun ZoomHint.label(): String = when (this) {
+    is ZoomHint.ZoomIn -> stringResource(R.string.zoom_in_to, ratio)
+    is ZoomHint.ZoomOut -> stringResource(R.string.zoom_out_to, ratio)
+    ZoomHint.StepBack -> stringResource(R.string.zoom_step_back)
 }
 
 @Composable
@@ -530,7 +553,7 @@ private fun ZoomRow(minZoom: Float, maxZoom: Float, current: Float, target: Floa
         val reachable = target?.coerceIn(minZoom, maxZoom)
         if (reachable != null && abs(reachable - current) / current > 0.08f) {
             Text(
-                "对准 %.1f×".format(reachable),
+                stringResource(R.string.zoom_align, reachable),
                 color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .padding(start = 10.dp)

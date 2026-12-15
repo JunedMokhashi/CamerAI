@@ -34,14 +34,14 @@ up and steady, it can take the photo for you.
    and the hints are recomputed from the gyroscope at 60 Hz, not just at model rate. The lock
    persists. The locked target is re-scored with every frame and is replaced only when another
    framing beats it by 0.5 for 6 frames in a row. It is dropped after capture, after 8 s out of
-   view, or when you tap **重新取景** ("re-frame").
+   view, or when you tap **Reframe**.
 6. **Guidance.** The overlay shows the target box, a target dot to bring into the center ring,
    an edge arrow when the target is off screen, and a level line.
    Zooming is digital at once. The camera follows about 1.5× wider in small per-frame steps, and the
    digital crop tracks the zoom each preview frame actually arrived at (`CONTROL_ZOOM_RATIO`), so
-   zooming is smooth and never shows black edges. Text hints read like `向右上移动 · 放大到 1.8×`
-   ("move up and right · zoom to 1.8×"). Tap `对准 x×` ("go to x×") to zoom to the target
-   automatically.
+   zooming is smooth and never shows black edges. Text hints read like
+   `Move up and right · Zoom in to 1.8×`. Tap `Align x×` to zoom to the target automatically.
+   The UI text follows the phone's language (English, plus Simplified Chinese in `values-zh`).
 7. **Capture.** When the shot is aligned (center within 5%, size within 8%) and held steady for
    0.8 s, auto-capture fires. The app switches to the viewfinder's native zoom for the shot
    (main lens, not a crop of the ultra-wide) and saves to `Pictures/CamerAI`.
