@@ -16,8 +16,9 @@ class AutoCaptureMotionGateTest {
         gate.addSample(0.03f, 300L)
         gate.addSample(0.01f, 500L)
         gate.addSample(0.02f, 700L)
-        gate.addSample(0.01f, 900L)
+        gate.addSample(0.01f, 800L)
         assertFalse(gate.canCapture(899L, 800L))
+        gate.addSample(0.01f, 900L)
         assertTrue(gate.canCapture(900L, 800L))
     }
 
