@@ -35,10 +35,14 @@ class AutoCaptureMotionGateTest {
         val gate = AutoCaptureMotionGate()
         gate.setAvailable(true)
         gate.addSample(0.07f, 0L)
-        assertFalse(gate.canCapture(900L, 800L))
+        assertFalse(gate.canCapture(100L, 800L))
         gate.addSample(0.01f, 1000L)
-        assertFalse(gate.canCapture(1800L, 800L))
-        assertTrue(gate.canCapture(1800L, 800L).not())
+        assertFalse(gate.canCapture(1300L, 800L))
+        gate.addSample(0.01f, 1200L)
+        gate.addSample(0.01f, 1400L)
+        gate.addSample(0.01f, 1600L)
+        gate.addSample(0.01f, 1800L)
+        assertTrue(gate.canCapture(1800L, 800L))
     }
 
     @Test
