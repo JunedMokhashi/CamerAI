@@ -711,6 +711,11 @@ private fun buildZoomPresets(context: Context, info: CameraInfo, minZoom: Float,
 private fun genericZoomPresets(minZoom: Float, maxZoom: Float): List<Float> {
     if (!minZoom.isFinite() || !maxZoom.isFinite() || minZoom <= 0f || maxZoom < minZoom) return listOf(1f)
     val values = mutableListOf(minZoom, 1f, 2f, 3f, 5f, 10f, maxZoom)
+    var stop = 16f
+    repeat(12) {
+        if (stop <= maxZoom) values.add(stop)
+        stop *= 2f
+    }
     return values.filter { it.isFinite() && it >= minZoom && it <= maxZoom }
         .distinctBy { (it * 100f).toInt() }
         .sorted()
