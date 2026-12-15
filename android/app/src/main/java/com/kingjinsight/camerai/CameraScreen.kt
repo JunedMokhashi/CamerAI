@@ -684,7 +684,10 @@ private fun buildZoomPresets(context: Context, info: CameraInfo, minZoom: Float,
     val logicalFocals = cameraInfo.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
     val logicalSensor = cameraInfo.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
         ?: error("Logical sensor size unavailable")
-    val baseFocal = logicalFocals?.firstOrNull()?.takeIf { it > 0f } ?: error("Logical focal length unavailable")
+    val logicalDiagonal = hypot(logicalSensor.width, logicalSensor.height)
+    val baseFocal = logicalFocals
+        ?.minByOrNull { abs(it * 43.27f / logicalDiagonal - 24f) }
+        ?.takeIf { it > 0f } ?: error("Logical focal length unavailable")
     val baseShortSide = min(logicalSensor.width, logicalSensor.height).takeIf { it > 0f }
         ?: error("Logical sensor dimensions unavailable")
     val physicalIds = cameraInfo.getCameraCharacteristic(CameraCharacteristics.LOGICAL_MULTI_CAMERA_PHYSICAL_IDS)
