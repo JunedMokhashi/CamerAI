@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
@@ -152,6 +153,8 @@ fun CameraScreen() {
     var camera by remember { mutableStateOf<Camera?>(null) }
     var minZoom by remember { mutableFloatStateOf(1f) }
     var maxZoom by remember { mutableFloatStateOf(1f) }
+    var zoomPresets by remember { mutableStateOf(listOf(1f)) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
     var userZoom by remember { mutableFloatStateOf(1f) }
     // Zoom last requested from the camera, and the zoom its frames actually arrive at (lags while changing).
     var cameraZoom by remember { mutableFloatStateOf(1f) }
@@ -288,16 +291,32 @@ fun CameraScreen() {
                 .build()
             preview.surfaceProvider = previewView.surfaceProvider
             provider.unbindAll()
-            val cam = provider.bindToLifecycle(lifecycleOwner, widestBackCamera(provider), preview, analysis, imageCapture)
+            val preferredSelector = runCatching { widestBackCamera(provider) }
+                .getOrDefault(CameraSelector.DEFAULT_BACK_CAMERA)
+            val cam = try {
+                provider.bindToLifecycle(lifecycleOwner, preferredSelector, preview, analysis, imageCapture)
+            } catch (preferredError: Exception) {
+                runCatching { provider.unbindAll() }
+                try {
+                    provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis, imageCapture)
+                } catch (fallbackError: Exception) {
+                    cameraError = "Camera unavailable: ${fallbackError.localizedMessage ?: "could not start the back camera"}"
+                    camera = null
+                    return@addListener
+                }
+            }
+            cameraError = null
             camera = cam
-            engine.lens = lensOf(cam.cameraInfo)
+            engine.lens = runCatching { lensOf(cam.cameraInfo) }.getOrDefault(Lens.DEFAULT)
             cameraZoom = 1f
             cameraTarget = 1f
             frameZoom = 1f
             cam.cameraInfo.zoomState.observe(lifecycleOwner) {
                 if (it.minZoomRatio != minZoom || it.maxZoomRatio != maxZoom) {
-                    minZoom = it.minZoomRatio
-                    maxZoom = it.maxZoomRatio
+                    minZoom = it.minZoomRatio.takeIf { value -> value.isFinite() && value > 0f } ?: 1f
+                    maxZoom = it.maxZoomRatio.takeIf { value -> value.isFinite() && value >= minZoom } ?: minZoom
+                    zoomPresets = runCatching { buildZoomPresets(context, cam.cameraInfo, minZoom, maxZoom) }
+                        .getOrElse { genericZoomPresets(minZoom, maxZoom) }
                     setZoom(userZoom)
                 }
             }
@@ -366,6 +385,18 @@ fun CameraScreen() {
             val horizon = Geometry.horizon(motion.rotation)
             Canvas(Modifier.fillMaxSize()) { drawOverlay(guidance, heads, horizon) }
             HintChip(guidance, autoCapture, onReframe = { engine.reset() }, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+            val cameraStatus = when {
+                cameraError != null -> cameraError!!
+                minZoom < 0.95f && cameraZoom < 0.95f -> "Ultra-wide active"
+                minZoom >= 0.95f -> "This phone doesn't share its ultra-wide lens, so use panning and zooming in."
+                else -> "Standard lens active"
+            }
+            Text(
+                cameraStatus, color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 76.dp, start = 12.dp, end = 12.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
             Text(
                 stringResource(R.string.debug_line, minZoom, maxZoom, viewZoom, frameZoom, inferenceMs, gain),
                 color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
@@ -374,7 +405,7 @@ fun CameraScreen() {
         }
 
         Spacer(Modifier.height(12.dp))
-        ZoomRow(minZoom, maxZoom, viewZoom, guidance.targetZoom) { target ->
+        ZoomRow(zoomPresets, minZoom, maxZoom, viewZoom, guidance.targetZoom) { target ->
             scope.launch {
                 zoomAnim.snapTo(viewZoom)
                 zoomAnim.animateTo(target.coerceIn(minZoom, maxZoom), tween(450)) { setZoom(value) }
@@ -537,11 +568,7 @@ private fun ZoomHint.label(): String = when (this) {
 }
 
 @Composable
-private fun ZoomRow(minZoom: Float, maxZoom: Float, current: Float, target: Float?, onZoom: (Float) -> Unit) {
-    val presets = buildList {
-        if (minZoom < 0.95f) add(minZoom)
-        addAll(listOf(1f, 2f, 3.7f, 5f).filter { it <= maxZoom })
-    }
+private fun ZoomRow(presets: List<Float>, minZoom: Float, maxZoom: Float, current: Float, target: Float?, onZoom: (Float) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         for (p in presets) {
             val active = abs(current - p) < 0.05f
@@ -641,6 +668,52 @@ private fun lensOf(info: CameraInfo): Lens {
     val focal = focals.minBy { abs(it * 43.27f / diagonal - 24f) }
     val fx = focal / min(sensor.width, sensor.height)
     return if (fx in 0.7f..1.4f) Lens(fx, fx * 0.75f) else Lens.DEFAULT
+}
+
+/**
+ * Derives switch points from the logical camera's physical lenses. Ratios use focal length
+ * divided by sensor short-side, so different physical sensor sizes are accounted for.
+ * Camera2 metadata is vendor-dependent; callers deliberately wrap this in runCatching.
+ */
+@OptIn(ExperimentalCamera2Interop::class)
+private fun buildZoomPresets(context: Context, info: CameraInfo, minZoom: Float, maxZoom: Float): List<Float> {
+    require(minZoom.isFinite() && maxZoom.isFinite() && minZoom > 0f && maxZoom >= minZoom)
+    val cameraInfo = Camera2CameraInfo.from(info)
+    val logicalFocals = cameraInfo.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+    val logicalSensor = cameraInfo.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        ?: error("Logical sensor size unavailable")
+    val baseFocal = logicalFocals?.firstOrNull()?.takeIf { it > 0f } ?: error("Logical focal length unavailable")
+    val baseShortSide = min(logicalSensor.width, logicalSensor.height).takeIf { it > 0f }
+        ?: error("Logical sensor dimensions unavailable")
+    val physicalIds = cameraInfo.getCameraCharacteristic(CameraCharacteristics.LOGICAL_MULTI_CAMERA_PHYSICAL_IDS)
+        .orEmpty()
+    val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+    val physicalRatios = physicalIds.mapNotNull { id ->
+        runCatching {
+            val characteristics = manager.getCameraCharacteristics(id)
+            val focal = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                ?.firstOrNull()?.takeIf { it > 0f } ?: return@runCatching null
+            val sensor = characteristics.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+                ?: return@runCatching null
+            val shortSide = min(sensor.width, sensor.height).takeIf { it > 0f }
+                ?: return@runCatching null
+            (focal / shortSide) / (baseFocal / baseShortSide)
+        }.getOrNull()
+    }.filter { it.isFinite() && it >= minZoom && it <= maxZoom && abs(it - 1f) > 0.08f }
+    require(physicalRatios.isNotEmpty()) { "No usable physical lens metadata" }
+    return (listOf(minZoom, 1f) + physicalRatios + listOf(maxZoom))
+        .filter { it.isFinite() && it >= minZoom && it <= maxZoom }
+        .distinctBy { (it * 100f).toInt() }
+        .sorted()
+}
+
+/** Bounded generic stops keep the UI usable even on phones with unusually large digital zoom. */
+private fun genericZoomPresets(minZoom: Float, maxZoom: Float): List<Float> {
+    if (!minZoom.isFinite() || !maxZoom.isFinite() || minZoom <= 0f || maxZoom < minZoom) return listOf(1f)
+    val values = mutableListOf(minZoom, 1f, 2f, 3f, 5f, 10f, maxZoom)
+    return values.filter { it.isFinite() && it >= minZoom && it <= maxZoom }
+        .distinctBy { (it * 100f).toInt() }
+        .sorted()
 }
 
 private suspend fun takePicture(context: Context, capture: ImageCapture): Uri =
