@@ -29,4 +29,7 @@
     <string name="zoom_out_to">Zoom out to %1$.1f×</string>
     <string name="zoom_step_back">Step back</string>
     <string name="zoom_align">Align %1$.1f×</string>
+    <string name="hint_analyzing_title">AI is analyzing</string>
+    <string name="hint_analyzing_subtitle">Please hold still</string>
+    <string name="ultra_wide_warning">This phone doesn't share its ultra-wide lens, so use panning and zooming in.</string>
 </resources>
