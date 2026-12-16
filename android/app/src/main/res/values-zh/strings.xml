@@ -29,4 +29,7 @@
     <string name="zoom_out_to">缩小到 %1$.1f×</string>
     <string name="zoom_step_back">后退一步</string>
     <string name="zoom_align">对准 %1$.1f×</string>
+    <string name="hint_analyzing_title">AI 正在分析</string>
+    <string name="hint_analyzing_subtitle">请保持静止</string>
+    <string name="ultra_wide_warning">此手机未提供超广角镜头，请通过平移和放大进行取景。</string>
 </resources>
