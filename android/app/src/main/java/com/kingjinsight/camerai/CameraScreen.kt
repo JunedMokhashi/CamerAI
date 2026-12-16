@@ -191,10 +191,10 @@ fun CameraScreen() {
     var capturing by remember { mutableStateOf(false) }
     var aiEnabled by remember { mutableStateOf(true) }
     var autoZoomEnabled by remember { mutableStateOf(true) }
-    var square by remember { mutableStateOf(false) }
+    var square by remember(preferences) { mutableStateOf(preferences.getBoolean("square_aspect", false)) }
     var settingsOpen by remember { mutableStateOf(false) }
-    var showGrid by remember(preferences) { mutableStateOf(preferences.getBoolean("show_grid", true)) }
-    var showLevel by remember(preferences) { mutableStateOf(preferences.getBoolean("show_level", true)) }
+    var showGrid by remember(preferences) { mutableStateOf(preferences.getBoolean("show_grid", false)) }
+    var showLevel by remember(preferences) { mutableStateOf(preferences.getBoolean("show_level", false)) }
     var showDebug by remember(preferences) { mutableStateOf(preferences.getBoolean("show_debug", false)) }
     var inferenceMs by remember { mutableLongStateOf(0L) }
     var gain by remember { mutableFloatStateOf(0f) }
@@ -605,6 +605,7 @@ fun CameraScreen() {
             AspectButton(square) {
                 if (!capturing) {
                     square = !square
+                    preferences.edit().putBoolean("square_aspect", square).apply()
                     clearGuidance()
                 }
             }
@@ -1090,7 +1091,7 @@ private fun AspectButton(square: Boolean, onClick: () -> Unit) {
     ) {
         AspectIcon(square, Snow.Accent, Modifier.size(18.dp))
         Text(
-            if (square) "1:1" else "3:4",
+            stringResource(if (square) R.string.aspect_ratio_square else R.string.aspect_ratio_portrait),
             color = Snow.Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(start = 6.dp),
         )
