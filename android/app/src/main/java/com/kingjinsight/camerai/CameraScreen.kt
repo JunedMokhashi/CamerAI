@@ -565,7 +565,7 @@ private fun HintChip(g: Guidance, autoCapture: Boolean, onReframe: () -> Unit) {
     val text = when (g.phase) {
         Phase.Searching -> stringResource(R.string.hint_analyzing_title)
         Phase.Good -> stringResource(R.string.hint_good)
-        Phase.Guiding -> listOfNotNull(g.pan?.label(), g.zoom?.label()).joinToString(" · ")
+        Phase.Guiding -> g.pan?.label() ?: g.zoom?.label() ?: stringResource(R.string.hint_good)
         Phase.Aligned -> stringResource(if (autoCapture) R.string.hint_aligned_auto else R.string.hint_aligned_manual)
     }
     val subtitle = if (g.phase == Phase.Searching) stringResource(R.string.hint_analyzing_subtitle) else null
