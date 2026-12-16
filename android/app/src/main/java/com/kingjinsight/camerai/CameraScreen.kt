@@ -1164,11 +1164,6 @@ private fun Thumbnail(uri: Uri?, context: Context, onOpen: (Uri) -> Unit) {
     }
 }
 
-@Composable
-private fun PhotoViewerHost(uri: Uri?, onClose: () -> Unit) {
-    if (uri != null) PhotoViewer(uri, onClose)
-}
-
 /**
  * The back camera reaching the lowest zoom. Phones often list the main lens alone first (1x only),
  * with the logical multi-camera that includes the ultra-wide (e.g. 0.6x) under another id.
