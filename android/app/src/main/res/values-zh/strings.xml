@@ -42,4 +42,6 @@
     <string name="auto_zoom">自动变焦</string>
     <string name="ai_paused_square">1:1 模式下 AI 引导已暂停</string>
     <string name="debug_line">变焦 %1$.1f–%2$.1f× · 取景 %3$.2f× · 画面 %4$.2f× · %5$d ms · 增益 %6$.2f</string>
+    <string name="aspect_ratio_portrait">3:4</string>
+    <string name="aspect_ratio_square">1:1</string>
 </resources>
