@@ -6,9 +6,6 @@
     <string name="toast_saved">已保存到 相册/CamerAI</string>
     <string name="toast_capture_failed">拍摄失败：%1$s</string>
 
-    <!-- Debug line: lens zoom range, viewfinder zoom, camera zoom, inference ms, score gain -->
-    <string name="debug_line">镜头 %1$.1f–%2$.0f× · 取景 %3$.2f× · 相机 %4$.2f× · %5$dms · Δ%6$.2f</string>
-
     <string name="auto_capture_on">自动拍\n开</string>
     <string name="auto_capture_off">自动拍\n关</string>
 

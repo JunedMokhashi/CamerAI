@@ -39,7 +39,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,7 +46,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,7 +69,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size as GSize
@@ -130,6 +127,7 @@ private const val ZOOM_SETTLE_MS = 600L
 private const val ZOOM_IN_RATE = 2.5f
 private const val ZOOM_OUT_RATE = 6f
 private const val LEVEL_DEGREES = 1.5f
+private val VIEWFINDER_SHAPE = RoundedCornerShape(24.dp)
 
 private val Amber = Color(0xFFFFC83D)
 private val Green = Color(0xFF4CD964)
@@ -173,8 +171,6 @@ fun CameraScreen() {
     var zoomRamp by remember { mutableStateOf<Job?>(null) }
     var captureScale by remember { mutableFloatStateOf(1f) }
     var zoomChangedAt by remember { mutableLongStateOf(0L) }
-    var inferenceMs by remember { mutableLongStateOf(0L) }
-    var gain by remember { mutableFloatStateOf(0f) }
     var heads by remember { mutableStateOf<List<Box>>(emptyList()) }
     var autoCapture by remember(preferences) { mutableStateOf(preferences.getBoolean("auto_capture", true)) }
     var capturing by remember { mutableStateOf(false) }
@@ -269,11 +265,9 @@ fun CameraScreen() {
             },
             motion = motion,
             locked = { cz, rot -> engine.lockedFrameBox(cz, rot) },
-        ) { suggestion, ms ->
+        ) { suggestion, _ ->
             main.execute {
                 engine.onSuggestion(suggestion)
-                inferenceMs = ms
-                gain = suggestion.gain
                 // Frame -> viewfinder coordinates: the viewfinder is a centered digital crop of the frame.
                 val d = max(userZoom, frameZoom) / suggestion.cameraZoom
                 heads = suggestion.heads.map { Box(0.5f + (it.cx - 0.5f) * d, 0.5f + (it.cy - 0.5f) * d, it.w * d, it.h * d) }
@@ -366,15 +360,16 @@ fun CameraScreen() {
             .background(Snow.Backdrop)
             .systemBarsPadding()
     ) {
+        // The margin comes before aspectRatio, so the viewfinder stays exactly 3:4 like the saved photo.
         Box(
             Modifier
+                .padding(start = 10.dp, top = 6.dp, end = 10.dp)
                 .fillMaxWidth()
                 .aspectRatio(3f / 4f)
-                .clipToBounds()
+                .clip(VIEWFINDER_SHAPE)
                 .pointerInput(Unit) {
                     detectTransformGestures { _, _, zoom, _ -> if (!capturing) setZoom(userZoom * zoom) }
                 }
-
         ) {
             Box(
                 Modifier
@@ -412,25 +407,25 @@ fun CameraScreen() {
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
-            Text(
-                stringResource(R.string.debug_line, minZoom, maxZoom, viewZoom, frameZoom, inferenceMs, gain),
-                color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
-                modifier = Modifier.align(Alignment.BottomStart).padding(6.dp)
-            )
-        }
-
-        Spacer(Modifier.height(6.dp))
-        ZoomRow(zoomPresets, minZoom, maxZoom, viewZoom, guidance.targetZoom) { target ->
-            scope.launch {
-                zoomAnim.snapTo(viewZoom)
-                zoomAnim.animateTo(target.coerceIn(minZoom, maxZoom), tween(450)) { setZoom(value) }
+            ZoomControls(
+                zoomPresets, minZoom, maxZoom, viewZoom, guidance.targetZoom,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+            ) { target ->
+                scope.launch {
+                    zoomAnim.snapTo(viewZoom)
+                    zoomAnim.animateTo(target.coerceIn(minZoom, maxZoom), tween(450)) { setZoom(value) }
+                }
             }
         }
-        Spacer(Modifier.weight(1f))
+
+        // The control pill sits midway in the space left under the viewfinder.
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            // Free slot for one more small button.
+        }
         // Floating control pill. The shutter stays centred whatever the side controls measure.
         Box(
             Modifier
-                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                .padding(horizontal = 16.dp)
                 .fillMaxWidth()
                 .snowSurface(RoundedCornerShape(percent = 50), elevation = 12.dp)
                 .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -446,6 +441,7 @@ fun CameraScreen() {
                 }
             }
         }
+        Spacer(Modifier.weight(1f))
     }
 }
 
@@ -493,9 +489,11 @@ private fun DrawScope.drawOverlay(g: Guidance, heads: List<Box>, horizon: Horizo
         // Target center left the viewfinder: arrow on the border pointing at it.
         val angle = atan2(dot.y - center.y, dot.x - center.x)
         val inset = 36.dp.toPx()
+        // Larger at the bottom, where the zoom controls sit over the preview.
+        val bottomInset = 100.dp.toPx()
         val reach = min(
             if (cos(angle) != 0f) (w / 2 - inset) / abs(cos(angle)) else Float.MAX_VALUE,
-            if (sin(angle) != 0f) (h / 2 - inset) / abs(sin(angle)) else Float.MAX_VALUE,
+            if (sin(angle) != 0f) (h / 2 - if (sin(angle) > 0f) bottomInset else inset) / abs(sin(angle)) else Float.MAX_VALUE,
         )
         val tip = Offset(center.x + cos(angle) * reach, center.y + sin(angle) * reach)
         val back = 26.dp.toPx()
@@ -605,45 +603,64 @@ private fun ZoomHint.label(): String = when (this) {
     ZoomHint.StepBack -> stringResource(R.string.zoom_step_back)
 }
 
+/** Zoom chips along the bottom of the viewfinder, with the "Align" pill above them when there is a target. */
 @Composable
-private fun ZoomRow(presets: List<Float>, minZoom: Float, maxZoom: Float, current: Float, target: Float?, onZoom: (Float) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (p in presets) {
-            val active = abs(current - p) < 0.05f
-            Box(
-                Modifier
-                    .padding(horizontal = 5.dp)
-                    .size(42.dp)
-                    .pressable { onZoom(p) }
-                    .snowSurface(CircleShape, elevation = 5.dp, colors = if (active) Snow.Blue else Snow.Frost),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    if (active) "%.1f×".format(current) else "%.1f".format(p),
-                    color = if (active) Snow.White else Snow.Ink,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-        }
+private fun ZoomControls(
+    presets: List<Float>,
+    minZoom: Float,
+    maxZoom: Float,
+    current: Float,
+    target: Float?,
+    modifier: Modifier,
+    onZoom: (Float) -> Unit,
+) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         val reachable = target?.coerceIn(minZoom, maxZoom)
         if (reachable != null && abs(reachable - current) / current > 0.08f) {
             Text(
                 stringResource(R.string.zoom_align, reachable),
                 color = Snow.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier
-                    .padding(start = 8.dp)
                     .pressable { onZoom(reachable) }
                     .snowSurface(RoundedCornerShape(percent = 50), elevation = 6.dp, colors = Snow.Blue)
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
             )
+        }
+        // The highlighted chip is the stop at or just below the current zoom, and shows the actual value.
+        val selected = presets.lastOrNull { it <= current + 0.05f } ?: presets.firstOrNull()
+        Row(
+            Modifier.padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (p in presets) {
+                val active = p == selected
+                // The touch target is larger than the chip itself.
+                Box(
+                    Modifier.size(40.dp).pressable { onZoom(p) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(if (active) 36.dp else 30.dp)
+                            .snowSurface(CircleShape, elevation = 3.dp, colors = if (active) Snow.Blue else Snow.Frost),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (active) zoomNumber(current) + "x" else zoomNumber(p),
+                            color = if (active) Snow.White else Snow.Ink,
+                            fontSize = if (active) 12.sp else 11.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
         }
     }
 }
+
+/** Short zoom label: ".5", "1", "2.4". */
+private fun zoomNumber(zoom: Float): String =
+    "%.1f".format(Locale.US, zoom).removeSuffix(".0").removePrefix("0")
 
 @Composable
 private fun Shutter(progress: Float, onClick: () -> Unit) {

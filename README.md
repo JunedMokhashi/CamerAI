@@ -46,10 +46,9 @@ up and steady, it can take the photo for you.
    0.8 s, auto-capture fires. The app switches to the viewfinder's native zoom for the shot
    (main lens, not a crop of the ultra-wide) and saves to `Pictures/CamerAI`.
 
-The debug line at the bottom of the preview shows `lens zoom range · viewfinder zoom · camera
-zoom · inference ms`. A range starting at 1.0 means the phone does not expose its ultra-wide
-lens to third-party apps. In that case the model can still suggest panning and zooming in,
-but not zooming out.
+The zoom chips sit inside the bottom of the viewfinder. A `.5` or `.6` chip appears only when the
+phone exposes its ultra-wide lens to third-party apps. Without it, the model can still suggest
+panning and zooming in, but not zooming out.
 
 ## Layout
 
