@@ -2,9 +2,7 @@ package com.kingjinsight.camerai
 
 import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -638,7 +636,7 @@ fun CameraScreen() {
         }
         Spacer(Modifier.weight(1f))
     }
-    PhotoViewerHost(photoViewerUri) { photoViewerUri = null }
+    photoViewerUri?.let { uri -> PhotoViewer(uri) { photoViewerUri = null } }
 }
 
 private fun DrawScope.drawOverlay(
@@ -1107,13 +1105,12 @@ private fun AspectButton(square: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-@Composable
 private fun PhotoViewer(uri: Uri, onClose: () -> Unit) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
         value = withContext(Dispatchers.IO) {
             runCatching {
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                context.contentResolver.loadThumbnail(uri, Size(2048, 2048), null)
             }.getOrNull()
         }
     }
