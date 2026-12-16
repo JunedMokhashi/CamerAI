@@ -8,10 +8,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -21,9 +25,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
@@ -40,15 +46,33 @@ class MainActivity : ComponentActivity() {
             if (granted) {
                 CameraScreen()
             } else {
-                Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                    Text(
-                        stringResource(R.string.camera_permission_needed),
-                        color = Color.White,
-                        modifier = Modifier
-                            .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(20.dp))
-                            .clickable { request.launch(Manifest.permission.CAMERA) }
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                    )
+                Box(
+                    Modifier.fillMaxSize().background(Snow.Backdrop).systemBarsPadding().padding(32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .pressable { request.launch(Manifest.permission.CAMERA) }
+                            .snowSurface(RoundedCornerShape(36.dp), elevation = 14.dp)
+                            .padding(horizontal = 24.dp, vertical = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.size(88.dp).snowSurface(CircleShape, elevation = 8.dp, colors = Snow.Blue),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CameraIcon(Snow.White, Modifier.size(44.dp))
+                        }
+                        Text(
+                            stringResource(R.string.camera_permission_needed),
+                            color = Snow.Ink,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 20.dp),
+                        )
+                    }
                 }
             }
         }

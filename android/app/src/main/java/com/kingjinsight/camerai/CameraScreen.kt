@@ -32,12 +32,11 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +48,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -56,7 +56,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -79,6 +78,8 @@ import androidx.compose.ui.geometry.Size as GSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -87,6 +88,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -128,6 +133,8 @@ private const val LEVEL_DEGREES = 1.5f
 
 private val Amber = Color(0xFFFFC83D)
 private val Green = Color(0xFF4CD964)
+/** Dark edge drawn under overlay lines so they stay visible on bright scenes. */
+private val Halo = Color.Black.copy(alpha = 0.35f)
 
 @Composable
 fun CameraScreen() {
@@ -356,7 +363,7 @@ fun CameraScreen() {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Snow.Backdrop)
             .systemBarsPadding()
     ) {
         Box(
@@ -386,19 +393,25 @@ fun CameraScreen() {
             }
             val horizon = Geometry.horizon(motion.rotation)
             Canvas(Modifier.fillMaxSize()) { drawOverlay(guidance, heads, horizon) }
-            HintChip(guidance, autoCapture, onReframe = { engine.reset() }, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
             val cameraStatus = when {
                 cameraError != null -> cameraError!!
                 minZoom < 0.95f && cameraZoom < 0.95f -> "Ultra-wide active"
                 minZoom >= 0.95f -> "This phone doesn't share its ultra-wide lens, so use panning and zooming in."
                 else -> "Standard lens active"
             }
-            Text(
-                cameraStatus, color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 76.dp, start = 12.dp, end = 12.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            )
+            Column(
+                Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 12.dp, end = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                HintChip(guidance, autoCapture, onReframe = { engine.reset() })
+                Text(
+                    cameraStatus, color = Snow.Ink, fontSize = 10.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .snowSurface(RoundedCornerShape(14.dp), elevation = 3.dp)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
             Text(
                 stringResource(R.string.debug_line, minZoom, maxZoom, viewZoom, frameZoom, inferenceMs, gain),
                 color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp,
@@ -406,7 +419,7 @@ fun CameraScreen() {
             )
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         ZoomRow(zoomPresets, minZoom, maxZoom, viewZoom, guidance.targetZoom) { target ->
             scope.launch {
                 zoomAnim.snapTo(viewZoom)
@@ -414,28 +427,23 @@ fun CameraScreen() {
             }
         }
         Spacer(Modifier.weight(1f))
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 20.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        // Floating control pill. The shutter stays centred whatever the side controls measure.
+        Box(
+            Modifier
+                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                .fillMaxWidth()
+                .snowSurface(RoundedCornerShape(percent = 50), elevation = 12.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            Thumbnail(lastPhoto, context)
-            Shutter(if (guidance.phase == Phase.Aligned && autoCapture) guidance.hold else 0f) { capture() }
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Auto capture", color = Color.White, fontSize = 12.sp)
-                Switch(
-                    checked = autoCapture,
-                    onCheckedChange = { enabled ->
-                        autoCapture = enabled
-                        preferences.edit().putBoolean("auto_capture", enabled).apply()
-                    },
-                )
+            Box(Modifier.align(Alignment.CenterStart)) { Thumbnail(lastPhoto, context) }
+            Box(Modifier.align(Alignment.Center)) {
+                Shutter(if (guidance.phase == Phase.Aligned && autoCapture) guidance.hold else 0f) { capture() }
+            }
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                AutoCaptureControl(autoCapture) { enabled ->
+                    autoCapture = enabled
+                    preferences.edit().putBoolean("auto_capture", enabled).apply()
+                }
             }
         }
     }
@@ -444,39 +452,42 @@ fun CameraScreen() {
 private fun DrawScope.drawOverlay(g: Guidance, heads: List<Box>, horizon: Horizon?) {
     val w = size.width
     val h = size.height
-    val faint = Color.White.copy(alpha = 0.25f)
+    val faint = Color.White.copy(alpha = 0.45f)
     for (i in 1..2) {
-        drawLine(faint, Offset(w * i / 3, 0f), Offset(w * i / 3, h), 1.dp.toPx())
-        drawLine(faint, Offset(0f, h * i / 3), Offset(w, h * i / 3), 1.dp.toPx())
+        haloLine(faint, Offset(w * i / 3, 0f), Offset(w * i / 3, h), 1.dp.toPx())
+        haloLine(faint, Offset(0f, h * i / 3), Offset(w, h * i / 3), 1.dp.toPx())
     }
     for (head in heads) {
-        drawRoundRect(
-            Color.White.copy(alpha = 0.7f),
+        haloRoundRect(
+            Color.White.copy(alpha = 0.8f),
             topLeft = Offset(head.left * w, head.top * h),
             size = GSize(head.w * w, head.h * h),
-            cornerRadius = CornerRadius(8.dp.toPx()),
-            style = Stroke(1.5.dp.toPx()),
+            radius = 12.dp.toPx(),
+            width = 1.5.dp.toPx(),
         )
     }
     val center = Offset(w / 2, h / 2)
     val box = g.box
     val color = if (g.phase == Phase.Aligned) Green else Amber
+    drawCircle(Halo, 16.dp.toPx(), center, style = Stroke(4.dp.toPx()))
     drawCircle(Color.White, 16.dp.toPx(), center, style = Stroke(2.dp.toPx()))
     horizon?.let { drawLevel(it, center) }
     if (box == null || g.phase == Phase.Good || g.phase == Phase.Searching) return
 
-    drawRect(
+    haloRoundRect(
         color,
         topLeft = Offset(box.left * w, box.top * h),
         size = GSize(box.w * w, box.h * h),
-        style = Stroke(3.dp.toPx()),
+        radius = 18.dp.toPx(),
+        width = 3.dp.toPx(),
     )
     val dot = Offset(box.cx * w, box.cy * h)
     val inside = dot.x in 0f..w && dot.y in 0f..h
     if (inside) {
         if (g.pan != null) {
-            drawLine(color, center, dot, 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
+            haloLine(color, center, dot, 2.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(14f, 14f)))
         }
+        drawCircle(Halo, 8.5.dp.toPx(), dot)
         drawCircle(color, 7.dp.toPx(), dot)
     } else {
         // Target center left the viewfinder: arrow on the border pointing at it.
@@ -495,54 +506,79 @@ private fun DrawScope.drawOverlay(g: Guidance, heads: List<Box>, horizon: Horizo
             lineTo(tip.x - back * cos(angle) + side * sin(angle), tip.y - back * sin(angle) - side * cos(angle))
             close()
         }
+        // Wider strokes under and over the fill give the arrow rounded corners.
+        drawPath(path, Halo, style = Stroke(7.dp.toPx(), join = StrokeJoin.Round))
+        drawPath(path, color, style = Stroke(4.dp.toPx(), join = StrokeJoin.Round))
         drawPath(path, color)
     }
 }
 
+private fun DrawScope.haloLine(color: Color, start: Offset, end: Offset, width: Float, effect: PathEffect? = null) {
+    drawLine(Halo, start, end, width + 2.dp.toPx(), cap = StrokeCap.Round, pathEffect = effect)
+    drawLine(color, start, end, width, cap = StrokeCap.Round, pathEffect = effect)
+}
+
+private fun DrawScope.haloRoundRect(color: Color, topLeft: Offset, size: GSize, radius: Float, width: Float) {
+    drawRoundRect(Halo, topLeft, size, CornerRadius(radius), style = Stroke(width + 2.dp.toPx()))
+    drawRoundRect(color, topLeft, size, CornerRadius(radius), style = Stroke(width))
+}
+
 /** Line along the true horizon beside the center ring, with fixed ticks to line it up against; green when level. */
 private fun DrawScope.drawLevel(h: Horizon, center: Offset) {
-    val color = if (abs(h.rollDegrees) < LEVEL_DEGREES) Green else Color.White.copy(alpha = 0.8f)
+    val color = if (abs(h.rollDegrees) < LEVEL_DEGREES) Green else Color.White.copy(alpha = 0.9f)
     val dir = Offset(h.dx, h.dy)
     val gap = 24.dp.toPx()
     val reach = size.width * 0.28f
     val tick = 14.dp.toPx()
     for (side in listOf(-1f, 1f)) {
-        drawLine(color, center + dir * (side * gap), center + dir * (side * reach), 2.dp.toPx())
+        haloLine(color, center + dir * (side * gap), center + dir * (side * reach), 2.dp.toPx())
         val x = center.x + side * (reach + 6.dp.toPx())
-        drawLine(color.copy(alpha = 0.6f), Offset(x, center.y), Offset(x + side * tick, center.y), 2.dp.toPx())
+        haloLine(color.copy(alpha = 0.7f), Offset(x, center.y), Offset(x + side * tick, center.y), 2.dp.toPx())
     }
 }
 
 @Composable
-private fun HintChip(g: Guidance, autoCapture: Boolean, onReframe: () -> Unit, modifier: Modifier) {
+private fun HintChip(g: Guidance, autoCapture: Boolean, onReframe: () -> Unit) {
     val text = when (g.phase) {
         Phase.Searching -> stringResource(R.string.hint_analyzing)
         Phase.Good -> stringResource(R.string.hint_good)
         Phase.Guiding -> listOfNotNull(g.pan?.label(), g.zoom?.label()).joinToString(" · ")
         Phase.Aligned -> stringResource(if (autoCapture) R.string.hint_aligned_auto else R.string.hint_aligned_manual)
     }
+    // The state colour sits in a dot: amber and green text would be hard to read on a light pill.
     val color = when (g.phase) {
         Phase.Aligned, Phase.Good -> Green
         Phase.Guiding -> Amber
-        Phase.Searching -> Color.White
+        Phase.Searching -> Snow.Accent
     }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text, color = color, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-            modifier = Modifier
-                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        )
-        if (g.phase == Phase.Guiding || g.phase == Phase.Aligned) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            Modifier
+                .snowSurface(RoundedCornerShape(percent = 50), elevation = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(12.dp).snowSurface(CircleShape, elevation = 1.dp, colors = listOf(color, color, color)))
             Text(
-                stringResource(R.string.hint_reframe), color = Color.White, fontSize = 12.sp,
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .clickable(onClick = onReframe)
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                text, color = Snow.Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false),
             )
+        }
+        if (g.phase == Phase.Guiding || g.phase == Phase.Aligned) {
+            Row(
+                Modifier
+                    .padding(top = 8.dp)
+                    .pressable(onClick = onReframe)
+                    .snowSurface(RoundedCornerShape(percent = 50), elevation = 5.dp)
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ReframeIcon(Snow.Accent, Modifier.size(13.dp))
+                Text(
+                    stringResource(R.string.hint_reframe), color = Snow.AccentDeep, fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp),
+                )
+            }
         }
     }
 }
@@ -571,34 +607,39 @@ private fun ZoomHint.label(): String = when (this) {
 
 @Composable
 private fun ZoomRow(presets: List<Float>, minZoom: Float, maxZoom: Float, current: Float, target: Float?, onZoom: (Float) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         for (p in presets) {
             val active = abs(current - p) < 0.05f
-            Text(
-                if (active) "%.1f×".format(current) else "%.1f".format(p),
-                color = if (active) Amber else Color.White,
-                fontSize = 13.sp,
-                modifier = Modifier
-                    .padding(horizontal = 6.dp)
-                    .size(40.dp)
-                    .background(Color.White.copy(alpha = 0.12f), CircleShape)
-                    .clip(CircleShape)
-                    .clickable { onZoom(p) }
-                    .padding(top = 11.dp),
-                textAlign = TextAlign.Center,
-            )
+            Box(
+                Modifier
+                    .padding(horizontal = 5.dp)
+                    .size(42.dp)
+                    .pressable { onZoom(p) }
+                    .snowSurface(CircleShape, elevation = 5.dp, colors = if (active) Snow.Blue else Snow.Frost),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (active) "%.1f×".format(current) else "%.1f".format(p),
+                    color = if (active) Snow.White else Snow.Ink,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
         val reachable = target?.coerceIn(minZoom, maxZoom)
         if (reachable != null && abs(reachable - current) / current > 0.08f) {
             Text(
                 stringResource(R.string.zoom_align, reachable),
-                color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                color = Snow.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
                 modifier = Modifier
-                    .padding(start = 10.dp)
-                    .background(Amber, RoundedCornerShape(20.dp))
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable { onZoom(reachable) }
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(start = 8.dp)
+                    .pressable { onZoom(reachable) }
+                    .snowSurface(RoundedCornerShape(percent = 50), elevation = 6.dp, colors = Snow.Blue)
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
             )
         }
     }
@@ -606,13 +647,56 @@ private fun ZoomRow(presets: List<Float>, minZoom: Float, maxZoom: Float, curren
 
 @Composable
 private fun Shutter(progress: Float, onClick: () -> Unit) {
-    Box(Modifier.size(78.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier
+            .size(80.dp)
+            .pressable(onClick = onClick)
+            .snowSurface(CircleShape, elevation = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // The groove between the rim and the button holds the hold-progress ring.
         Canvas(Modifier.fillMaxSize()) {
-            drawCircle(Color.White, size.minDimension / 2 - 3.dp.toPx(), style = Stroke(4.dp.toPx()))
-            drawCircle(Color.White, size.minDimension / 2 - 10.dp.toPx())
+            val inset = 6.dp.toPx()
+            val arcSize = GSize(size.width - inset * 2, size.height - inset * 2)
+            drawCircle(Snow.SoftGrey, size.minDimension / 2 - inset, style = Stroke(5.dp.toPx()))
             if (progress > 0f) {
-                drawArc(Green, -90f, 360f * progress, false, style = Stroke(5.dp.toPx()))
+                drawArc(
+                    Green, -90f, 360f * progress, false,
+                    topLeft = Offset(inset, inset),
+                    size = arcSize,
+                    style = Stroke(5.dp.toPx(), cap = StrokeCap.Round),
+                )
             }
+        }
+        Box(Modifier.size(58.dp).snowSurface(CircleShape, elevation = 4.dp, colors = Snow.Blue))
+    }
+}
+
+/** Card-shaped on/off switch; the whole card is the touch target. */
+@Composable
+private fun AutoCaptureControl(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val knobOffset by animateDpAsState(if (checked) 18.dp else 0.dp, label = "autoCaptureKnob")
+    Column(
+        Modifier
+            .pressable(role = Role.Switch) { onCheckedChange(!checked) }
+            .semantics { toggleableState = ToggleableState(checked) }
+            .snowSurface(RoundedCornerShape(22.dp), elevation = 5.dp)
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Auto capture", color = Snow.Ink, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        Box(
+            Modifier
+                .padding(top = 5.dp)
+                .size(width = 42.dp, height = 24.dp)
+                .snowSurface(
+                    RoundedCornerShape(percent = 50),
+                    elevation = 0.dp,
+                    colors = if (checked) Snow.Blue else Snow.Well,
+                )
+                .padding(3.dp)
+        ) {
+            Box(Modifier.offset(x = knobOffset).size(18.dp).snowSurface(CircleShape, elevation = 3.dp))
         }
     }
 }
@@ -624,14 +708,23 @@ private fun Thumbnail(uri: Uri?, context: Context) {
     }
     Box(
         Modifier
-            .size(52.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-            .clickable(enabled = uri != null) {
+            .size(56.dp)
+            .pressable(enabled = uri != null) {
                 context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
             }
+            .snowSurface(RoundedCornerShape(20.dp), elevation = 5.dp)
+            .padding(4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        val photo = bitmap
+        if (photo != null) {
+            Image(
+                photo.asImageBitmap(), null, Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            PhotoIcon(Snow.SoftGrey, Modifier.size(28.dp))
+        }
     }
 }
 

@@ -1,0 +1,192 @@
+package com.kingjinsight.camerai
+
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/** Snowy frosted-glass palette. Every surface colour is opaque; only shadows are translucent. */
+object Snow {
+    val White = Color(0xFFFFFFFF)
+    val Ice = Color(0xFFF4F8FD)
+    val PaleBlue = Color(0xFFDDE8F6)
+    val SoftGrey = Color(0xFFC3CEDD)
+    val Ink = Color(0xFF22304A)
+    val Accent = Color(0xFF2F7DF4)
+    val AccentLight = Color(0xFF6BA6FF)
+    val AccentDeep = Color(0xFF1F63CC)
+    val Shade = Color(0xFF34507A)
+
+    /** Screen background. The end colours match the system bar colours in themes.xml. */
+    val Backdrop = Brush.verticalGradient(listOf(Ice, PaleBlue))
+
+    /** Surface fills, listed top to bottom: soft highlight, body, lower edge. */
+    val Frost = listOf(White, Ice, PaleBlue)
+    val Well = listOf(SoftGrey, PaleBlue, Ice)
+    val Blue = listOf(AccentLight, Accent, AccentDeep)
+}
+
+/** A raised, opaque surface: two stacked shadows, a top highlight and a thin inner rim. */
+fun Modifier.snowSurface(
+    shape: Shape,
+    elevation: Dp = 6.dp,
+    colors: List<Color> = Snow.Frost,
+): Modifier = this
+    // Wide, faint ambient shadow.
+    .shadow(
+        elevation = elevation,
+        shape = shape,
+        clip = false,
+        ambientColor = Snow.Shade.copy(alpha = 0.5f),
+        spotColor = Snow.Shade.copy(alpha = 0.5f),
+    )
+    // Tight contact shadow.
+    .shadow(
+        elevation = elevation / 3,
+        shape = shape,
+        clip = false,
+        ambientColor = Snow.Shade,
+        spotColor = Snow.Shade,
+    )
+    .clip(shape)
+    .background(Brush.verticalGradient(0f to colors.first(), 0.45f to colors[1], 1f to colors.last()))
+    .border(1.dp, Brush.verticalGradient(listOf(Snow.White, colors.last(), Snow.SoftGrey)), shape)
+
+/**
+ * Tap handling with a press-down scale and haptic feedback. Put it before [snowSurface] in the
+ * chain, so the shadows shrink together with the control.
+ */
+fun Modifier.pressable(
+    enabled: Boolean = true,
+    role: Role = Role.Button,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val view = LocalView.current
+    val interactions = remember { MutableInteractionSource() }
+    val scale = remember { Animatable(1f) }
+
+    // Handled one at a time, so even a very quick tap dips before it springs back.
+    LaunchedEffect(interactions) {
+        interactions.interactions.collect { interaction ->
+            when (interaction) {
+                is PressInteraction.Press -> scale.animateTo(0.92f, tween(70))
+                is PressInteraction.Release, is PressInteraction.Cancel ->
+                    scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium))
+            }
+        }
+    }
+
+    graphicsLayer {
+        scaleX = scale.value
+        scaleY = scale.value
+    }.clickable(
+        interactionSource = interactions,
+        indication = null,
+        enabled = enabled,
+        role = role,
+        onClick = {
+            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            onClick()
+        },
+    )
+}
+
+/** Circular arrow for the reframe chip. */
+@Composable
+fun ReframeIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        val line = Stroke(s * 0.13f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawArc(
+            color, -30f, 300f, false,
+            topLeft = Offset(s * 0.14f, s * 0.14f),
+            size = Size(s * 0.72f, s * 0.72f),
+            style = line,
+        )
+        // Arrow head at the end of the arc (270 degrees, the top of the circle).
+        val head = Path().apply {
+            moveTo(s * 0.38f, 0f)
+            lineTo(s * 0.54f, s * 0.14f)
+            lineTo(s * 0.38f, s * 0.30f)
+        }
+        drawPath(head, color, style = line)
+    }
+}
+
+/** Placeholder picture for the thumbnail before the first photo. */
+@Composable
+fun PhotoIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        val line = Stroke(s * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color,
+            topLeft = Offset(s * 0.08f, s * 0.14f),
+            size = Size(s * 0.84f, s * 0.72f),
+            cornerRadius = CornerRadius(s * 0.2f),
+            style = line,
+        )
+        drawCircle(color, s * 0.08f, Offset(s * 0.34f, s * 0.38f))
+        val hills = Path().apply {
+            moveTo(s * 0.20f, s * 0.72f)
+            lineTo(s * 0.42f, s * 0.54f)
+            lineTo(s * 0.54f, s * 0.64f)
+            lineTo(s * 0.68f, s * 0.48f)
+            lineTo(s * 0.82f, s * 0.66f)
+        }
+        drawPath(hills, color, style = line)
+    }
+}
+
+/** Rounded camera for the permission screen. */
+@Composable
+fun CameraIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        val line = Stroke(s * 0.08f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color,
+            topLeft = Offset(s * 0.06f, s * 0.26f),
+            size = Size(s * 0.88f, s * 0.60f),
+            cornerRadius = CornerRadius(s * 0.18f),
+            style = line,
+        )
+        val hump = Path().apply {
+            moveTo(s * 0.32f, s * 0.26f)
+            lineTo(s * 0.40f, s * 0.14f)
+            lineTo(s * 0.60f, s * 0.14f)
+            lineTo(s * 0.68f, s * 0.26f)
+        }
+        drawPath(hump, color, style = line)
+        drawCircle(color, s * 0.16f, Offset(s * 0.5f, s * 0.56f), style = line)
+    }
+}
