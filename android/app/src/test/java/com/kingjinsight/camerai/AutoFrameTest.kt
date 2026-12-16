@@ -101,6 +101,19 @@ class AutoFrameTest {
     }
 
     @Test
+    fun targetStaysPutWhileFraming() {
+        val engine = locked(centred)
+        val better = Suggestion(Box(0.7f, 0.5f, 0.5f, 0.5f), gain = 1f, cameraZoom = 1f,
+            rotation = identity, steady = true, lockedDeficit = 1f)
+        engine.update(1f, 1f, identity, true, 0, framing = true)
+        repeat(GuidanceEngine.RELOCK_FRAMES) { engine.onSuggestion(better) }
+        assertEquals(0.5f, engine.update(1f, 1f, identity, true, 0, framing = true).box!!.cx, 1e-4f)
+        engine.update(1f, 1f, identity, true, 0)
+        repeat(GuidanceEngine.RELOCK_FRAMES) { engine.onSuggestion(better) }
+        assertEquals(0.7f, engine.update(1f, 1f, identity, true, 0).box!!.cx, 1e-4f)
+    }
+
+    @Test
     fun turningAwayAbandonsTheAnimation() {
         val engine = locked(centred)
         assertFalse(engine.update(1f, 1f, identity, true, 0).offAim)
