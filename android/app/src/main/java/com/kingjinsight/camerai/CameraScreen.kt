@@ -411,15 +411,20 @@ fun CameraScreen() {
             if (guidance.phase == Phase.Searching && !capturing) {
                 AnalyzingDotClusters(Modifier.fillMaxSize())
             }
+            val cameraStatus = when {
+                cameraError != null -> cameraError
+                minZoom < 0.95f && cameraZoom < 0.95f -> "Ultra-wide active"
+                minZoom >= 0.95f && showUltraWideWarning -> stringResource(R.string.ultra_wide_warning)
+                else -> null
+            }
             Column(
                 Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 12.dp, end = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 HintChip(guidance, autoCapture, onReframe = { engine.reset() })
-                if (showUltraWideWarning) {
+                cameraStatus?.let { status ->
                     Text(
-                        stringResource(R.string.ultra_wide_warning),
-                        color = Snow.Ink, fontSize = 10.sp, textAlign = TextAlign.Center,
+                        status, color = Snow.Ink, fontSize = 10.sp, textAlign = TextAlign.Center,
                         modifier = Modifier
                             .padding(top = 8.dp)
                             .snowSurface(RoundedCornerShape(14.dp), elevation = 3.dp)
