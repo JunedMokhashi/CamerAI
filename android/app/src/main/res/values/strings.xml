@@ -42,4 +42,6 @@
     <string name="auto_zoom">Auto zoom</string>
     <string name="ai_paused_square">AI guidance is paused in 1:1</string>
     <string name="debug_line">Zoom %1$.1f–%2$.1f× · view %3$.2f× · frame %4$.2f× · %5$d ms · gain %6$.2f</string>
+    <string name="aspect_ratio_portrait">3:4</string>
+    <string name="aspect_ratio_square">1:1</string>
 </resources>
