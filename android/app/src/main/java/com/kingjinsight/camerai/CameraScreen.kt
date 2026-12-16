@@ -1140,6 +1140,7 @@ private fun PhotoViewer(uri: Uri, onClose: () -> Unit) {
     }
 }
 
+@Composable
 private fun Thumbnail(uri: Uri?, context: Context, onOpen: (Uri) -> Unit) {
     val bitmap = remember(uri) {
         uri?.let { runCatching { context.contentResolver.loadThumbnail(it, Size(160, 160), null) }.getOrNull() }
