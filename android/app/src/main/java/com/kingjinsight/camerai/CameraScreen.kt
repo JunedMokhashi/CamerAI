@@ -79,6 +79,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -172,6 +173,8 @@ fun CameraScreen() {
     var captureScale by remember { mutableFloatStateOf(1f) }
     var zoomChangedAt by remember { mutableLongStateOf(0L) }
     var heads by remember { mutableStateOf<List<Box>>(emptyList()) }
+    var ultraWideWarningShown by remember { mutableStateOf(false) }
+    var showUltraWideWarning by remember { mutableStateOf(false) }
     var autoCapture by remember(preferences) { mutableStateOf(preferences.getBoolean("auto_capture", true)) }
     var capturing by remember { mutableStateOf(false) }
     var frozen by remember { mutableStateOf<Bitmap?>(null) }
@@ -309,6 +312,8 @@ fun CameraScreen() {
                 }
             }
             cameraError = null
+            minZoom = cam.cameraInfo.zoomState.value?.minZoomRatio ?: 1f
+            maxZoom = cam.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f
             camera = cam
             engine.lens = runCatching { lensOf(cam.cameraInfo) }.getOrDefault(Lens.DEFAULT)
             cameraZoom = 1f
@@ -350,6 +355,21 @@ fun CameraScreen() {
     // tick is the timestamp of the latest sensor/analysis update and drives recomposition.
     val guidance = engine.update(viewZoom, minZoom, motion.rotation, motion.steady, tick)
 
+    LaunchedEffect(camera, minZoom) {
+        if (camera != null && !ultraWideWarningShown) {
+            delay(300)
+            if (minZoom >= 0.95f && !ultraWideWarningShown) {
+                ultraWideWarningShown = true
+                showUltraWideWarning = true
+                try {
+                    delay(4_000)
+                } finally {
+                    showUltraWideWarning = false
+                }
+            }
+        }
+    }
+
     LaunchedEffect(guidance.hold >= 1f, autoCapture, tick) {
         if (guidance.hold >= 1f && autoCapture) capture(automatic = true)
     }
@@ -388,24 +408,24 @@ fun CameraScreen() {
             }
             val horizon = Geometry.horizon(motion.rotation)
             Canvas(Modifier.fillMaxSize()) { drawOverlay(guidance, heads, horizon) }
-            val cameraStatus = when {
-                cameraError != null -> cameraError!!
-                minZoom < 0.95f && cameraZoom < 0.95f -> "Ultra-wide active"
-                minZoom >= 0.95f -> "This phone doesn't share its ultra-wide lens, so use panning and zooming in."
-                else -> "Standard lens active"
+            if (guidance.phase == Phase.Searching && !capturing) {
+                AnalyzingDotClusters(Modifier.fillMaxSize())
             }
             Column(
                 Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 12.dp, end = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 HintChip(guidance, autoCapture, onReframe = { engine.reset() })
-                Text(
-                    cameraStatus, color = Snow.Ink, fontSize = 10.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .snowSurface(RoundedCornerShape(14.dp), elevation = 3.dp)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                )
+                if (showUltraWideWarning) {
+                    Text(
+                        stringResource(R.string.ultra_wide_warning),
+                        color = Snow.Ink, fontSize = 10.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .snowSurface(RoundedCornerShape(14.dp), elevation = 3.dp)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
             ZoomControls(
                 zoomPresets, minZoom, maxZoom, viewZoom, guidance.targetZoom,
@@ -538,12 +558,22 @@ private fun DrawScope.drawLevel(h: Horizon, center: Offset) {
 @Composable
 private fun HintChip(g: Guidance, autoCapture: Boolean, onReframe: () -> Unit) {
     val text = when (g.phase) {
-        Phase.Searching -> stringResource(R.string.hint_analyzing)
+        Phase.Searching -> stringResource(R.string.hint_analyzing_title)
         Phase.Good -> stringResource(R.string.hint_good)
         Phase.Guiding -> listOfNotNull(g.pan?.label(), g.zoom?.label()).joinToString(" · ")
         Phase.Aligned -> stringResource(if (autoCapture) R.string.hint_aligned_auto else R.string.hint_aligned_manual)
     }
-    // The state colour sits in a dot: amber and green text would be hard to read on a light pill.
+    val subtitle = if (g.phase == Phase.Searching) stringResource(R.string.hint_analyzing_subtitle) else null
+    var displayedText by remember { mutableStateOf(text) }
+    var displayedSubtitle by remember { mutableStateOf(subtitle) }
+    val hintAlpha = remember { Animatable(1f) }
+    LaunchedEffect(text, subtitle) {
+        delay(120)
+        hintAlpha.animateTo(0f, tween(120))
+        displayedText = text
+        displayedSubtitle = subtitle
+        hintAlpha.animateTo(1f, tween(180))
+    }
     val color = when (g.phase) {
         Phase.Aligned, Phase.Good -> Green
         Phase.Guiding -> Amber
@@ -551,31 +581,74 @@ private fun HintChip(g: Guidance, autoCapture: Boolean, onReframe: () -> Unit) {
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
-            Modifier
-                .snowSurface(RoundedCornerShape(percent = 50), elevation = 6.dp)
+            Modifier.snowSurface(RoundedCornerShape(percent = 50), elevation = 6.dp)
                 .padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.size(12.dp).snowSurface(CircleShape, elevation = 1.dp, colors = listOf(color, color, color)))
-            Text(
-                text, color = Snow.Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.padding(start = 8.dp).weight(1f, fill = false),
-            )
+            Column(
+                Modifier.padding(start = 8.dp).graphicsLayer { alpha = hintAlpha.value },
+                horizontalAlignment = Alignment.Start,
+            ) {
+                Text(displayedText, color = Snow.Ink, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                if (displayedSubtitle != null) {
+                    Text(displayedSubtitle!!, color = Snow.Ink.copy(alpha = 0.78f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+            }
         }
         if (g.phase == Phase.Guiding || g.phase == Phase.Aligned) {
             Row(
-                Modifier
-                    .padding(top = 8.dp)
-                    .pressable(onClick = onReframe)
+                Modifier.padding(top = 8.dp).pressable(onClick = onReframe)
                     .snowSurface(RoundedCornerShape(percent = 50), elevation = 5.dp)
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ReframeIcon(Snow.Accent, Modifier.size(13.dp))
-                Text(
-                    stringResource(R.string.hint_reframe), color = Snow.AccentDeep, fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp),
-                )
+                Text(stringResource(R.string.hint_reframe), color = Snow.AccentDeep, fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
+    }
+}
+
+/** Snow-white dot clusters with an ink edge stay legible over bright and dark previews. */
+@Composable
+private fun AnalyzingDotClusters(modifier: Modifier = Modifier) {
+    val rotation = remember { Animatable(0f) }
+    val twinkle = remember { Animatable(0.35f) }
+    LaunchedEffect(Unit) {
+        launch {
+            while (true) {
+                rotation.animateTo(360f, tween(3_600))
+                rotation.snapTo(0f)
+            }
+        }
+        launch {
+            while (true) {
+                twinkle.animateTo(0.95f, tween(520))
+                twinkle.animateTo(0.35f, tween(520))
+            }
+        }
+    }
+    Canvas(modifier) {
+        val pitch = 4.dp.toPx()
+        val radius = 1.05.dp.toPx()
+        for (row in 0..4) {
+            for (column in 0..3) {
+                val center = Offset(size.width * (column + 0.5f) / 4f, size.height * (row + 0.5f) / 5f)
+                rotate(rotation.value + (row * 4 + column) * 7f, center) {
+                    for (dotY in -1..1) {
+                        for (dotX in -1..1) {
+                            if (dotX != 0 || dotY != 0) {
+                                val point = Offset(center.x + dotX * pitch, center.y + dotY * pitch)
+                                val phase = ((row * 4 + column + dotX + dotY + 8) % 5) * 0.08f
+                                val alpha = (twinkle.value - phase).coerceIn(0.2f, 0.95f)
+                                drawCircle(Snow.Ink.copy(alpha = 0.72f), radius + 0.8.dp.toPx(), point)
+                                drawCircle(Snow.White.copy(alpha = alpha), radius, point)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
