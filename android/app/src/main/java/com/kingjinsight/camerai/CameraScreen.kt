@@ -14,7 +14,9 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Size
+import android.util.Rational
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.Camera2Interop
@@ -37,6 +39,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -50,6 +53,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -90,6 +94,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -184,6 +189,15 @@ fun CameraScreen() {
     var showUltraWideWarning by remember { mutableStateOf(false) }
     var autoCapture by remember(preferences) { mutableStateOf(preferences.getBoolean("auto_capture", true)) }
     var capturing by remember { mutableStateOf(false) }
+    var aiEnabled by remember { mutableStateOf(true) }
+    var autoZoomEnabled by remember { mutableStateOf(true) }
+    var square by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var showGrid by remember(preferences) { mutableStateOf(preferences.getBoolean("show_grid", true)) }
+    var showLevel by remember(preferences) { mutableStateOf(preferences.getBoolean("show_level", true)) }
+    var showDebug by remember(preferences) { mutableStateOf(preferences.getBoolean("show_debug", false)) }
+    var inferenceMs by remember { mutableLongStateOf(0L) }
+    var gain by remember { mutableFloatStateOf(0f) }
     var frozen by remember { mutableStateOf<Bitmap?>(null) }
     var lastPhoto by remember { mutableStateOf<Uri?>(null) }
     val zoomAnim = remember { Animatable(1f) }
@@ -196,6 +210,9 @@ fun CameraScreen() {
     // The viewfinder cannot be wider than the frames the camera is delivering: on a fast zoom-out it
     // lags a frame or two behind the fingers instead of showing black edges.
     val viewZoom = max(userZoom, frameZoom)
+
+    /** The model is built for 3:4 frames, so guidance also pauses in 1:1. A function, so callbacks see the current value. */
+    fun guiding() = aiEnabled && !square
 
     /** Walks the camera toward [cameraTarget] a little each display frame. */
     fun rampCamera() {
@@ -240,6 +257,15 @@ fun CameraScreen() {
         manualZoomAt = SystemClock.elapsedRealtime()
     }
 
+    /** Drops the target and any running auto framing when guidance is switched or paused. */
+    fun clearGuidance() {
+        cancelAutoFrame()
+        engine.reset()
+        heads = emptyList()
+        inferenceMs = 0L
+        gain = 0f
+    }
+
     fun startAutoFrame(goal: Float) {
         engine.markFramed()
         autoFrame.start(userZoom, goal, SystemClock.elapsedRealtime())
@@ -264,6 +290,8 @@ fun CameraScreen() {
         zoomRamp?.cancel()
         captureScale = max(userZoom, frameZoom) / frameZoom
         frozen = previewView.bitmap
+        // The saved photo is cropped to the same shape as the viewfinder.
+        imageCapture.setCropAspectRatio(if (square) Rational(1, 1) else Rational(3, 4))
         scope.launch {
             try {
                 // Shoot through the lens that natively matches the viewfinder instead of cropping the wide frame.
@@ -306,12 +334,16 @@ fun CameraScreen() {
             subjects,
             zoom = {
                 val settled = SystemClock.elapsedRealtime() - zoomChangedAt > ZOOM_SETTLE_MS
-                if (settled && !capturing && camera != null) ZoomSnapshot(frameZoom, max(userZoom, frameZoom)) else null
+                if (guiding() && settled && !capturing && camera != null) ZoomSnapshot(frameZoom, max(userZoom, frameZoom)) else null
             },
             motion = motion,
             locked = { cz, rot -> engine.lockedFrameBox(cz, rot) },
-        ) { suggestion, _ ->
+        ) { suggestion, ms ->
             main.execute {
+                // A frame analysed before guidance was paused must not lock a target.
+                if (!guiding()) return@execute
+                inferenceMs = ms
+                gain = suggestion.gain
                 engine.onSuggestion(suggestion)
                 // Frame -> viewfinder coordinates: the viewfinder is a centered digital crop of the frame.
                 val d = max(userZoom, frameZoom) / suggestion.cameraZoom
@@ -395,17 +427,21 @@ fun CameraScreen() {
     }
 
     // tick is the timestamp of the latest sensor/analysis update and drives recomposition.
-    val guidance = engine.update(
-        viewZoom, minZoom, motion.rotation, motion.steady, tick,
-        maxZoom = maxZoom, framing = autoStep != null,
-    )
+    val guidance = if (guiding()) {
+        engine.update(
+            viewZoom, minZoom, motion.rotation, motion.steady, tick,
+            maxZoom = maxZoom, framing = autoStep != null,
+        )
+    } else {
+        Guidance(Phase.Searching)
+    }
 
     LaunchedEffect(guidance.autoZoom, guidance.offAim, tick) {
         if (autoStep != null) {
             if (guidance.offAim || guidance.box == null) cancelAutoFrame()
             return@LaunchedEffect
         }
-        val goal = guidance.autoZoom ?: return@LaunchedEffect
+        val goal = guidance.autoZoom?.takeIf { autoZoomEnabled } ?: return@LaunchedEffect
         val userBusy = zoomAnim.isRunning || SystemClock.elapsedRealtime() - manualZoomAt < MANUAL_ZOOM_QUIET_MS
         if (!capturing && !userBusy) startAutoFrame(goal)
     }
@@ -429,18 +465,23 @@ fun CameraScreen() {
         if (guidance.hold >= 1f && autoStep == null && autoCapture) capture(automatic = true)
     }
 
+    BackHandler(enabled = settingsOpen) { settingsOpen = false }
+
     Column(
         Modifier
             .fillMaxSize()
             .background(Snow.Backdrop)
             .systemBarsPadding()
     ) {
-        // The margin comes before aspectRatio, so the viewfinder stays exactly 3:4 like the saved photo.
+        // The margin comes before aspectRatio, so the viewfinder keeps the exact shape of the saved photo.
+        // It always takes up a 3:4 space, so the controls below do not move when it turns square.
         Box(
             Modifier
                 .padding(start = 10.dp, top = 6.dp, end = 10.dp)
                 .fillMaxWidth()
                 .aspectRatio(3f / 4f)
+                .wrapContentHeight()
+                .aspectRatio(if (square) 1f else 3f / 4f)
                 .clip(VIEWFINDER_SHAPE)
                 .pointerInput(Unit) {
                     detectTransformGestures { _, _, zoom, _ ->
@@ -454,7 +495,9 @@ fun CameraScreen() {
         ) {
             Box(
                 Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .wrapContentHeight(unbounded = true)
+                    .aspectRatio(3f / 4f)
                     .graphicsLayer {
                         // Read here so a new frame zoom only redraws this layer, without recomposing the screen.
                         val scale = if (capturing) captureScale else max(userZoom, frameZoom) / frameZoom
@@ -467,9 +510,10 @@ fun CameraScreen() {
                     Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
                 }
             }
-            val horizon = Geometry.horizon(motion.rotation)
-            Canvas(Modifier.fillMaxSize()) { drawOverlay(guidance, autoStep, heads, horizon) }
-            if (guidance.phase == Phase.Searching && !capturing && autoStep == null) {
+            val horizon = if (showLevel) Geometry.horizon(motion.rotation) else null
+            val guided = guiding()
+            Canvas(Modifier.fillMaxSize()) { drawOverlay(guidance, autoStep, heads, horizon, showGrid, guided) }
+            if (guided && guidance.phase == Phase.Searching && !capturing && autoStep == null) {
                 AnalyzingDotClusters(Modifier.fillMaxSize())
             }
             val cameraStatus = when {
@@ -478,28 +522,30 @@ fun CameraScreen() {
                 minZoom >= 0.95f && showUltraWideWarning -> stringResource(R.string.ultra_wide_warning)
                 else -> null
             }
-            Column(
-                Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 12.dp, end = 12.dp),
+            // The side padding keeps hints clear of the corner buttons; the open panel replaces them.
+            if (!settingsOpen) Column(
+                Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 56.dp, end = 56.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                HintChip(guidance, autoStep != null, autoCapture, onReframe = {
-                    cancelAutoFrame()
-                    engine.forgetFramed()
-                    engine.reset()
-                })
-                cameraStatus?.let { status ->
-                    Text(
-                        status, color = Snow.Ink, fontSize = 10.sp, textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .padding(top = 8.dp)
-                            .snowSurface(RoundedCornerShape(14.dp), elevation = 3.dp)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                if (guided) {
+                    HintChip(guidance, autoStep != null, autoCapture, onReframe = {
+                        cancelAutoFrame()
+                        engine.forgetFramed()
+                        engine.reset()
+                    })
+                }
+                cameraStatus?.let { StatusChip(it) }
+                if (aiEnabled && square) StatusChip(stringResource(R.string.ai_paused_square))
+                if (showDebug) {
+                    StatusChip(
+                        stringResource(R.string.debug_line, minZoom, maxZoom, viewZoom, frameZoom, inferenceMs, gain)
                     )
                 }
             }
             ZoomControls(
                 zoomPresets, minZoom, maxZoom, viewZoom, guidance.targetZoom.takeIf { autoStep == null },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+                // The side padding keeps the chips clear of the wand button.
+                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 52.dp, end = 52.dp, bottom = 4.dp),
             ) { target ->
                 onManualZoom()
                 chipZoom = scope.launch {
@@ -507,11 +553,61 @@ fun CameraScreen() {
                     zoomAnim.animateTo(target.coerceIn(minZoom, maxZoom), tween(450)) { setZoom(value) }
                 }
             }
+            RoundButton(
+                stringResource(R.string.auto_zoom),
+                active = autoZoomEnabled,
+                checked = autoZoomEnabled,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 8.dp),
+                onClick = {
+                    autoZoomEnabled = !autoZoomEnabled
+                    if (!autoZoomEnabled) cancelAutoFrame()
+                },
+            ) { WandIcon(it, Modifier.size(22.dp)) }
+            if (settingsOpen) {
+                // A tap anywhere else on the viewfinder closes the panel.
+                Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { settingsOpen = false } })
+                SettingsPanel(Modifier.align(Alignment.TopEnd).padding(top = 58.dp, end = 10.dp)) {
+                    SettingRow(stringResource(R.string.setting_grid), showGrid) {
+                        showGrid = it
+                        preferences.edit().putBoolean("show_grid", it).apply()
+                    }
+                    SettingRow(stringResource(R.string.setting_level), showLevel) {
+                        showLevel = it
+                        preferences.edit().putBoolean("show_level", it).apply()
+                    }
+                    SettingRow(stringResource(R.string.setting_debug), showDebug) {
+                        showDebug = it
+                        preferences.edit().putBoolean("show_debug", it).apply()
+                    }
+                }
+            }
+            // Blue while the crossed circle is in effect, that is while guidance is off.
+            RoundButton(
+                stringResource(R.string.ai_guidance),
+                active = !aiEnabled,
+                checked = aiEnabled,
+                modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+                onClick = {
+                    aiEnabled = !aiEnabled
+                    clearGuidance()
+                },
+            ) { CrossedCircleIcon(it, Modifier.size(22.dp)) }
+            RoundButton(
+                stringResource(R.string.settings),
+                active = settingsOpen,
+                modifier = Modifier.align(Alignment.TopEnd).padding(10.dp),
+                onClick = { settingsOpen = !settingsOpen },
+            ) { SettingsIcon(it, Modifier.size(22.dp)) }
         }
 
         // The control pill sits midway in the space left under the viewfinder.
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            // Free slot for one more small button.
+            AspectButton(square) {
+                if (!capturing) {
+                    square = !square
+                    clearGuidance()
+                }
+            }
         }
         // Floating control pill. The shutter stays centred whatever the side controls measure.
         Box(
@@ -536,11 +632,18 @@ fun CameraScreen() {
     }
 }
 
-private fun DrawScope.drawOverlay(g: Guidance, auto: AutoStep?, heads: List<Box>, horizon: Horizon?) {
+private fun DrawScope.drawOverlay(
+    g: Guidance,
+    auto: AutoStep?,
+    heads: List<Box>,
+    horizon: Horizon?,
+    grid: Boolean,
+    guided: Boolean,
+) {
     val w = size.width
     val h = size.height
     val faint = Color.White.copy(alpha = 0.45f)
-    for (i in 1..2) {
+    if (grid) for (i in 1..2) {
         haloLine(faint, Offset(w * i / 3, 0f), Offset(w * i / 3, h), 1.dp.toPx())
         haloLine(faint, Offset(0f, h * i / 3), Offset(w, h * i / 3), 1.dp.toPx())
     }
@@ -556,8 +659,11 @@ private fun DrawScope.drawOverlay(g: Guidance, auto: AutoStep?, heads: List<Box>
     val center = Offset(w / 2, h / 2)
     val box = g.box
     val color = if (g.phase == Phase.Aligned) Green else Amber
-    drawCircle(Halo, 16.dp.toPx(), center, style = Stroke(4.dp.toPx()))
-    drawCircle(Color.White, 16.dp.toPx(), center, style = Stroke(2.dp.toPx()))
+    // The center ring is for aiming at the target, so it goes away with the guidance.
+    if (guided) {
+        drawCircle(Halo, 16.dp.toPx(), center, style = Stroke(4.dp.toPx()))
+        drawCircle(Color.White, 16.dp.toPx(), center, style = Stroke(2.dp.toPx()))
+    }
     horizon?.let { drawLevel(it, center) }
     if (auto != null) {
         if (box != null) drawAutoFrame(box, auto)
@@ -577,11 +683,12 @@ private fun DrawScope.drawOverlay(g: Guidance, auto: AutoStep?, heads: List<Box>
         // Target center left the viewfinder: arrow on the border pointing at it.
         val angle = atan2(dot.y - center.y, dot.x - center.x)
         val inset = 36.dp.toPx()
-        // Larger at the bottom, where the zoom controls sit over the preview.
+        // Larger at the top and bottom, where buttons and zoom controls sit over the preview.
+        val topInset = 72.dp.toPx()
         val bottomInset = 100.dp.toPx()
         val reach = min(
             if (cos(angle) != 0f) (w / 2 - inset) / abs(cos(angle)) else Float.MAX_VALUE,
-            if (sin(angle) != 0f) (h / 2 - if (sin(angle) > 0f) bottomInset else inset) / abs(sin(angle)) else Float.MAX_VALUE,
+            if (sin(angle) != 0f) (h / 2 - if (sin(angle) > 0f) bottomInset else topInset) / abs(sin(angle)) else Float.MAX_VALUE,
         )
         val tip = Offset(center.x + cos(angle) * reach, center.y + sin(angle) * reach)
         val back = 26.dp.toPx()
@@ -875,7 +982,6 @@ private fun Shutter(progress: Float, onClick: () -> Unit) {
 /** Card-shaped on/off switch; the whole card is the touch target. */
 @Composable
 private fun AutoCaptureControl(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    val knobOffset by animateDpAsState(if (checked) 18.dp else 0.dp, label = "autoCaptureKnob")
     Column(
         Modifier
             .pressable(role = Role.Switch) { onCheckedChange(!checked) }
@@ -885,19 +991,109 @@ private fun AutoCaptureControl(checked: Boolean, onCheckedChange: (Boolean) -> U
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Auto capture", color = Snow.Ink, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-        Box(
-            Modifier
-                .padding(top = 5.dp)
-                .size(width = 42.dp, height = 24.dp)
-                .snowSurface(
-                    RoundedCornerShape(percent = 50),
-                    elevation = 0.dp,
-                    colors = if (checked) Snow.Blue else Snow.Well,
-                )
-                .padding(3.dp)
-        ) {
-            Box(Modifier.offset(x = knobOffset).size(18.dp).snowSurface(CircleShape, elevation = 3.dp))
-        }
+        SnowSwitch(checked, Modifier.padding(top = 5.dp))
+    }
+}
+
+/** The track and knob of a switch; the control around it handles the taps. */
+@Composable
+private fun SnowSwitch(checked: Boolean, modifier: Modifier = Modifier) {
+    val knobOffset by animateDpAsState(if (checked) 18.dp else 0.dp, label = "switchKnob")
+    Box(
+        modifier
+            .size(width = 42.dp, height = 24.dp)
+            .snowSurface(
+                RoundedCornerShape(percent = 50),
+                elevation = 0.dp,
+                colors = if (checked) Snow.Blue else Snow.Well,
+            )
+            .padding(3.dp)
+    ) {
+        Box(Modifier.offset(x = knobOffset).size(18.dp).snowSurface(CircleShape, elevation = 3.dp))
+    }
+}
+
+@Composable
+private fun StatusChip(text: String) {
+    Text(
+        text, color = Snow.Ink, fontSize = 10.sp, textAlign = TextAlign.Center,
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .snowSurface(RoundedCornerShape(14.dp), elevation = 3.dp)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    )
+}
+
+/** Small round icon button over the viewfinder; [checked] is set for the on/off ones. */
+@Composable
+private fun RoundButton(
+    description: String,
+    active: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    checked: Boolean? = null,
+    icon: @Composable (Color) -> Unit,
+) {
+    Box(
+        modifier
+            .size(40.dp)
+            .pressable(role = if (checked != null) Role.Switch else Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = description
+                if (checked != null) toggleableState = ToggleableState(checked)
+            }
+            .snowSurface(CircleShape, elevation = 5.dp, colors = if (active) Snow.Blue else Snow.Frost),
+        contentAlignment = Alignment.Center,
+    ) {
+        icon(if (active) Snow.White else Snow.Ink)
+    }
+}
+
+@Composable
+private fun SettingsPanel(modifier: Modifier, rows: @Composable () -> Unit) {
+    Column(
+        modifier
+            .width(200.dp)
+            // Taps between the rows stay in the panel.
+            .pointerInput(Unit) { detectTapGestures { } }
+            .snowSurface(RoundedCornerShape(22.dp), elevation = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        rows()
+    }
+}
+
+@Composable
+private fun SettingRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .pressable(role = Role.Switch) { onCheckedChange(!checked) }
+            .semantics { toggleableState = ToggleableState(checked) }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = Snow.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        SnowSwitch(checked)
+    }
+}
+
+/** Shows the current photo shape; a tap switches between 3:4 and 1:1. */
+@Composable
+private fun AspectButton(square: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .pressable(onClick = onClick)
+            .snowSurface(RoundedCornerShape(percent = 50), elevation = 5.dp)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AspectIcon(square, Snow.Accent, Modifier.size(18.dp))
+        Text(
+            if (square) "1:1" else "3:4",
+            color = Snow.Ink, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(start = 6.dp),
+        )
     }
 }
 

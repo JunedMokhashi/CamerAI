@@ -34,4 +34,12 @@
     <string name="ultra_wide_warning">This phone does not share its ultra-wide lens, so use panning and zooming in.</string>
     <string name="hint_aim_ring">Aim at the colored ring</string>
     <string name="hint_framing">Framing your shot…</string>
+    <string name="settings">Settings</string>
+    <string name="setting_grid">Grid</string>
+    <string name="setting_level">Level line</string>
+    <string name="setting_debug">Debug info</string>
+    <string name="ai_guidance">AI guidance</string>
+    <string name="auto_zoom">Auto zoom</string>
+    <string name="ai_paused_square">AI guidance is paused in 1:1</string>
+    <string name="debug_line">Zoom %1$.1f–%2$.1f× · view %3$.2f× · frame %4$.2f× · %5$d ms · gain %6$.2f</string>
 </resources>

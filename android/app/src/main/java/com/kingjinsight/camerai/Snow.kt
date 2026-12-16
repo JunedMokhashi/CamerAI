@@ -33,6 +33,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** Snowy frosted-glass palette. Every surface colour is opaque; only shadows are translucent. */
 object Snow {
@@ -118,6 +121,66 @@ fun Modifier.pressable(
             onClick()
         },
     )
+}
+
+/** Rounded gear for the settings button. */
+@Composable
+fun SettingsIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        val c = Offset(s / 2, s / 2)
+        // Eight stubby teeth around a ring, one every 45 degrees.
+        for (i in 0 until 8) {
+            val angle = i * PI.toFloat() / 4
+            val dir = Offset(cos(angle), sin(angle))
+            drawLine(color, c + dir * (s * 0.32f), c + dir * (s * 0.41f), s * 0.15f, cap = StrokeCap.Round)
+        }
+        drawCircle(color, s * 0.27f, c, style = Stroke(s * 0.11f))
+        drawCircle(color, s * 0.08f, c)
+    }
+}
+
+/** Crossed circle for turning the AI guidance off. */
+@Composable
+fun CrossedCircleIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        drawCircle(color, s * 0.38f, Offset(s / 2, s / 2), style = Stroke(s * 0.11f))
+        drawLine(color, Offset(s * 0.23f, s * 0.23f), Offset(s * 0.77f, s * 0.77f), s * 0.11f, cap = StrokeCap.Round)
+    }
+}
+
+/** Magic wand with sparkles for auto zoom. */
+@Composable
+fun WandIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        drawLine(color, Offset(s * 0.16f, s * 0.84f), Offset(s * 0.60f, s * 0.40f), s * 0.13f, cap = StrokeCap.Round)
+        fun sparkle(x: Float, y: Float, r: Float) {
+            drawLine(color, Offset(s * (x - r), s * y), Offset(s * (x + r), s * y), s * 0.08f, cap = StrokeCap.Round)
+            drawLine(color, Offset(s * x, s * (y - r)), Offset(s * x, s * (y + r)), s * 0.08f, cap = StrokeCap.Round)
+        }
+        sparkle(0.74f, 0.24f, 0.15f)
+        sparkle(0.34f, 0.22f, 0.08f)
+        sparkle(0.80f, 0.66f, 0.08f)
+    }
+}
+
+/** Rounded square or 3:4 portrait frame. */
+@Composable
+fun AspectIcon(square: Boolean, color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        val w = s * if (square) 0.76f else 0.63f
+        val h = s * if (square) 0.76f else 0.84f
+        drawRoundRect(
+            color,
+            topLeft = Offset((s - w) / 2, (s - h) / 2),
+            size = Size(w, h),
+            cornerRadius = CornerRadius(s * 0.18f),
+            style = Stroke(s * 0.11f),
+        )
+    }
 }
 
 /** Circular arrow for the reframe chip. */

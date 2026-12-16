@@ -34,4 +34,12 @@
     <string name="ultra_wide_warning">此手机未提供超广角镜头，请通过平移和放大进行取景。</string>
     <string name="hint_aim_ring">对准彩色圆环</string>
     <string name="hint_framing">正在构图…</string>
+    <string name="settings">设置</string>
+    <string name="setting_grid">网格线</string>
+    <string name="setting_level">水平线</string>
+    <string name="setting_debug">调试信息</string>
+    <string name="ai_guidance">AI 构图引导</string>
+    <string name="auto_zoom">自动变焦</string>
+    <string name="ai_paused_square">1:1 模式下 AI 引导已暂停</string>
+    <string name="debug_line">变焦 %1$.1f–%2$.1f× · 取景 %3$.2f× · 画面 %4$.2f× · %5$d ms · 增益 %6$.2f</string>
 </resources>
