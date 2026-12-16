@@ -71,10 +71,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size as GSize
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -128,10 +132,13 @@ private const val ZOOM_SETTLE_MS = 600L
 private const val ZOOM_IN_RATE = 2.5f
 private const val ZOOM_OUT_RATE = 6f
 private const val LEVEL_DEGREES = 1.5f
+/** After a pinch or zoom tap, auto framing waits this long before it may start. */
+private const val MANUAL_ZOOM_QUIET_MS = 600L
 private val VIEWFINDER_SHAPE = RoundedCornerShape(24.dp)
 
 private val Amber = Color(0xFFFFC83D)
 private val Green = Color(0xFF4CD964)
+private val RingColors = listOf(Color(0xFF5EE7FF), Color(0xFF8C7BFF), Color(0xFFFF6FB5), Color(0xFFFFC83D))
 /** Dark edge drawn under overlay lines so they stay visible on bright scenes. */
 private val Halo = Color.Black.copy(alpha = 0.35f)
 
@@ -180,6 +187,11 @@ fun CameraScreen() {
     var frozen by remember { mutableStateOf<Bitmap?>(null) }
     var lastPhoto by remember { mutableStateOf<Uri?>(null) }
     val zoomAnim = remember { Animatable(1f) }
+    var chipZoom by remember { mutableStateOf<Job?>(null) }
+    var manualZoomAt by remember { mutableLongStateOf(0L) }
+    val autoFrame = remember { AutoFrame() }
+    var autoStep by remember { mutableStateOf<AutoStep?>(null) }
+    var autoJob by remember { mutableStateOf<Job?>(null) }
 
     // The viewfinder cannot be wider than the frames the camera is delivering: on a fast zoom-out it
     // lags a frame or two behind the fingers instead of showing black edges.
@@ -215,10 +227,40 @@ fun CameraScreen() {
         rampCamera()
     }
 
+    fun cancelAutoFrame() {
+        autoFrame.cancel()
+        autoJob?.cancel()
+        autoStep = null
+    }
+
+    /** A pinch or zoom tap takes over from any zoom animation. */
+    fun onManualZoom() {
+        cancelAutoFrame()
+        chipZoom?.cancel()
+        manualZoomAt = SystemClock.elapsedRealtime()
+    }
+
+    fun startAutoFrame(goal: Float) {
+        engine.markFramed()
+        autoFrame.start(userZoom, goal, SystemClock.elapsedRealtime())
+        autoStep = autoFrame.step(SystemClock.elapsedRealtime())
+        autoJob = scope.launch {
+            while (autoFrame.running) {
+                withFrameNanos { }
+                val step = autoFrame.step(SystemClock.elapsedRealtime()) ?: break
+                step.zoom?.let { setZoom(it) }
+                autoStep = step.takeUnless { it.done }
+            }
+        }
+    }
+
     fun capture(automatic: Boolean = false) {
         val cam = camera ?: return
+        if (automatic && autoStep != null) return
         if (capturing || (automatic && !motion.isAutoCaptureCalm(GuidanceEngine.HOLD_MS))) return
         capturing = true
+        cancelAutoFrame()
+        chipZoom?.cancel()
         zoomRamp?.cancel()
         captureScale = max(userZoom, frameZoom) / frameZoom
         frozen = previewView.bitmap
@@ -353,7 +395,20 @@ fun CameraScreen() {
     }
 
     // tick is the timestamp of the latest sensor/analysis update and drives recomposition.
-    val guidance = engine.update(viewZoom, minZoom, motion.rotation, motion.steady, tick)
+    val guidance = engine.update(
+        viewZoom, minZoom, motion.rotation, motion.steady, tick,
+        maxZoom = maxZoom, framing = autoStep != null,
+    )
+
+    LaunchedEffect(guidance.autoZoom, guidance.offAim, tick) {
+        if (autoStep != null) {
+            if (guidance.offAim || guidance.box == null) cancelAutoFrame()
+            return@LaunchedEffect
+        }
+        val goal = guidance.autoZoom ?: return@LaunchedEffect
+        val userBusy = zoomAnim.isRunning || SystemClock.elapsedRealtime() - manualZoomAt < MANUAL_ZOOM_QUIET_MS
+        if (!capturing && !userBusy) startAutoFrame(goal)
+    }
 
     LaunchedEffect(camera, minZoom) {
         if (camera != null && !ultraWideWarningShown) {
@@ -371,7 +426,7 @@ fun CameraScreen() {
     }
 
     LaunchedEffect(guidance.hold >= 1f, autoCapture, tick) {
-        if (guidance.hold >= 1f && autoCapture) capture(automatic = true)
+        if (guidance.hold >= 1f && autoStep == null && autoCapture) capture(automatic = true)
     }
 
     Column(
@@ -388,7 +443,13 @@ fun CameraScreen() {
                 .aspectRatio(3f / 4f)
                 .clip(VIEWFINDER_SHAPE)
                 .pointerInput(Unit) {
-                    detectTransformGestures { _, _, zoom, _ -> if (!capturing) setZoom(userZoom * zoom) }
+                    detectTransformGestures { _, _, zoom, _ ->
+                        // A plain drag reports a zoom of exactly 1 and must not cancel anything.
+                        if (!capturing && zoom != 1f) {
+                            onManualZoom()
+                            setZoom(userZoom * zoom)
+                        }
+                    }
                 }
         ) {
             Box(
@@ -407,8 +468,8 @@ fun CameraScreen() {
                 }
             }
             val horizon = Geometry.horizon(motion.rotation)
-            Canvas(Modifier.fillMaxSize()) { drawOverlay(guidance, heads, horizon) }
-            if (guidance.phase == Phase.Searching && !capturing) {
+            Canvas(Modifier.fillMaxSize()) { drawOverlay(guidance, autoStep, heads, horizon) }
+            if (guidance.phase == Phase.Searching && !capturing && autoStep == null) {
                 AnalyzingDotClusters(Modifier.fillMaxSize())
             }
             val cameraStatus = when {
@@ -421,7 +482,11 @@ fun CameraScreen() {
                 Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 12.dp, end = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                HintChip(guidance, autoCapture, onReframe = { engine.reset() })
+                HintChip(guidance, autoStep != null, autoCapture, onReframe = {
+                    cancelAutoFrame()
+                    engine.forgetFramed()
+                    engine.reset()
+                })
                 cameraStatus?.let { status ->
                     Text(
                         status, color = Snow.Ink, fontSize = 10.sp, textAlign = TextAlign.Center,
@@ -433,10 +498,11 @@ fun CameraScreen() {
                 }
             }
             ZoomControls(
-                zoomPresets, minZoom, maxZoom, viewZoom, guidance.targetZoom,
+                zoomPresets, minZoom, maxZoom, viewZoom, guidance.targetZoom.takeIf { autoStep == null },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
             ) { target ->
-                scope.launch {
+                onManualZoom()
+                chipZoom = scope.launch {
                     zoomAnim.snapTo(viewZoom)
                     zoomAnim.animateTo(target.coerceIn(minZoom, maxZoom), tween(450)) { setZoom(value) }
                 }
@@ -457,7 +523,7 @@ fun CameraScreen() {
         ) {
             Box(Modifier.align(Alignment.CenterStart)) { Thumbnail(lastPhoto, context) }
             Box(Modifier.align(Alignment.Center)) {
-                Shutter(if (guidance.phase == Phase.Aligned && autoCapture) guidance.hold else 0f) { capture() }
+                Shutter(if (guidance.phase == Phase.Aligned && autoStep == null && autoCapture) guidance.hold else 0f) { capture() }
             }
             Box(Modifier.align(Alignment.CenterEnd)) {
                 AutoCaptureControl(autoCapture) { enabled ->
@@ -470,7 +536,7 @@ fun CameraScreen() {
     }
 }
 
-private fun DrawScope.drawOverlay(g: Guidance, heads: List<Box>, horizon: Horizon?) {
+private fun DrawScope.drawOverlay(g: Guidance, auto: AutoStep?, heads: List<Box>, horizon: Horizon?) {
     val w = size.width
     val h = size.height
     val faint = Color.White.copy(alpha = 0.45f)
@@ -493,23 +559,20 @@ private fun DrawScope.drawOverlay(g: Guidance, heads: List<Box>, horizon: Horizo
     drawCircle(Halo, 16.dp.toPx(), center, style = Stroke(4.dp.toPx()))
     drawCircle(Color.White, 16.dp.toPx(), center, style = Stroke(2.dp.toPx()))
     horizon?.let { drawLevel(it, center) }
-    if (box == null || g.phase == Phase.Good || g.phase == Phase.Searching) return
+    if (auto != null) {
+        if (box != null) drawAutoFrame(box, auto)
+        return
+    }
+    // Once aligned the framing is the viewfinder itself, so nothing is left to mark.
+    if (box == null || g.phase != Phase.Guiding) return
 
-    haloRoundRect(
-        color,
-        topLeft = Offset(box.left * w, box.top * h),
-        size = GSize(box.w * w, box.h * h),
-        radius = 18.dp.toPx(),
-        width = 3.dp.toPx(),
-    )
     val dot = Offset(box.cx * w, box.cy * h)
     val inside = dot.x in 0f..w && dot.y in 0f..h
     if (inside) {
         if (g.pan != null) {
             haloLine(color, center, dot, 2.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(14f, 14f)))
         }
-        drawCircle(Halo, 8.5.dp.toPx(), dot)
-        drawCircle(color, 7.dp.toPx(), dot)
+        drawTargetRing(dot)
     } else {
         // Target center left the viewfinder: arrow on the border pointing at it.
         val angle = atan2(dot.y - center.y, dot.x - center.x)
@@ -534,6 +597,44 @@ private fun DrawScope.drawOverlay(g: Guidance, heads: List<Box>, horizon: Horizo
         drawPath(path, color, style = Stroke(4.dp.toPx(), join = StrokeJoin.Round))
         drawPath(path, color)
     }
+}
+
+private fun DrawScope.drawTargetRing(at: Offset) {
+    val radius = 11.dp.toPx()
+    drawCircle(Halo, radius, at, style = Stroke(6.dp.toPx()))
+    // The first colour repeats at the end so the sweep has no seam.
+    drawCircle(Brush.sweepGradient(RingColors + RingColors.first(), center = at), radius, at, style = Stroke(4.dp.toPx()))
+}
+
+/** The ring growing into a rounded frame around the suggested shot [box], with everything outside dimmed. */
+private fun DrawScope.drawAutoFrame(box: Box, step: AutoStep) {
+    val e = step.expand
+    fun mix(a: Float, b: Float) = a + (b - a) * e
+    val ring = 11.dp.toPx()
+    val inset = 2.dp.toPx()
+    val dot = Offset(box.cx * size.width, box.cy * size.height)
+    // A shot wider than the viewfinder is drawn along its edges until the zoom brings it into view.
+    val left = mix(dot.x - ring, max(inset, box.left * size.width))
+    val top = mix(dot.y - ring, max(inset, box.top * size.height))
+    val right = mix(dot.x + ring, min(size.width - inset, (box.left + box.w) * size.width))
+    val bottom = mix(dot.y + ring, min(size.height - inset, (box.top + box.h) * size.height))
+    if (right <= left || bottom <= top) return
+    val corner = CornerRadius(mix(ring, 24.dp.toPx()))
+
+    val outside = Path().apply {
+        fillType = PathFillType.EvenOdd
+        addRect(Rect(0f, 0f, size.width, size.height))
+        addRoundRect(RoundRect(Rect(left, top, right, bottom), corner))
+    }
+    drawPath(outside, Color.Black.copy(alpha = 0.55f * e * step.border))
+
+    val topLeft = Offset(left, top)
+    val frameSize = GSize(right - left, bottom - top)
+    drawRoundRect(Halo, topLeft, frameSize, corner, style = Stroke(6.dp.toPx()), alpha = step.border)
+    drawRoundRect(
+        Brush.linearGradient(RingColors, start = topLeft, end = Offset(right, bottom)),
+        topLeft, frameSize, corner, style = Stroke(4.dp.toPx()), alpha = step.border,
+    )
 }
 
 private fun DrawScope.haloLine(color: Color, start: Offset, end: Offset, width: Float, effect: PathEffect? = null) {
@@ -561,11 +662,15 @@ private fun DrawScope.drawLevel(h: Horizon, center: Offset) {
 }
 
 @Composable
-private fun HintChip(g: Guidance, autoCapture: Boolean, onReframe: () -> Unit) {
-    val text = when (g.phase) {
+private fun HintChip(g: Guidance, framing: Boolean, autoCapture: Boolean, onReframe: () -> Unit) {
+    // The ring hint only makes sense while the ring itself is on screen.
+    val ringVisible = g.box?.let { it.cx in 0f..1f && it.cy in 0f..1f } == true
+    val text = if (framing) stringResource(R.string.hint_framing) else when (g.phase) {
         Phase.Searching -> stringResource(R.string.hint_analyzing_title)
         Phase.Good -> stringResource(R.string.hint_good)
-        Phase.Guiding -> g.pan?.label() ?: g.zoom?.label() ?: stringResource(R.string.hint_good)
+        Phase.Guiding ->
+            if (g.pan != null && ringVisible) stringResource(R.string.hint_aim_ring)
+            else g.pan?.label() ?: g.zoom?.label() ?: stringResource(R.string.hint_good)
         Phase.Aligned -> stringResource(if (autoCapture) R.string.hint_aligned_auto else R.string.hint_aligned_manual)
     }
     val subtitle = if (g.phase == Phase.Searching) stringResource(R.string.hint_analyzing_subtitle) else null
