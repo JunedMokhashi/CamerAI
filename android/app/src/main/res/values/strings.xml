@@ -44,4 +44,16 @@
     <string name="debug_line">Zoom %1$.1f–%2$.1f× · view %3$.2f× · frame %4$.2f× · %5$d ms · gain %6$.2f</string>
     <string name="aspect_ratio_portrait">3:4</string>
     <string name="aspect_ratio_square">1:1</string>
+    <string name="viewer_close">Close</string>
+    <string name="viewer_counter">%1$d / %2$d</string>
+    <string name="viewer_share">Share</string>
+    <string name="viewer_delete">Delete</string>
+    <string name="viewer_info">Info</string>
+    <string name="viewer_open_with">Open with</string>
+    <string name="viewer_empty">No photos yet. Take one and it will appear here.</string>
+    <string name="viewer_load_failed">Can’t load this photo</string>
+    <string name="viewer_info_date">Date</string>
+    <string name="viewer_info_resolution">Resolution</string>
+    <string name="viewer_info_size">Size</string>
+    <string name="viewer_info_name">File name</string>
 </resources>

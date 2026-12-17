@@ -58,8 +58,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,7 +65,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -111,11 +108,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -204,7 +199,7 @@ fun CameraScreen() {
     var gain by remember { mutableFloatStateOf(0f) }
     var frozen by remember { mutableStateOf<Bitmap?>(null) }
     var lastPhoto by remember { mutableStateOf<Uri?>(null) }
-    var photoViewerUri by remember { mutableStateOf<Uri?>(null) }
+    var viewerOpen by remember { mutableStateOf(false) }
     val zoomAnim = remember { Animatable(1f) }
     var chipZoom by remember { mutableStateOf<Job?>(null) }
     var manualZoomAt by remember { mutableLongStateOf(0L) }
@@ -216,8 +211,11 @@ fun CameraScreen() {
     // lags a frame or two behind the fingers instead of showing black edges.
     val viewZoom = max(userZoom, frameZoom)
 
-    /** The model is built for 3:4 frames, so guidance also pauses in 1:1. A function, so callbacks see the current value. */
-    fun guiding() = aiEnabled && !square
+    /**
+     * The model is built for 3:4 frames, so guidance also pauses in 1:1, and while the photo viewer covers
+     * the camera. A function, so callbacks see the current value.
+     */
+    fun guiding() = aiEnabled && !square && !viewerOpen
 
     /** Walks the camera toward [cameraTarget] a little each display frame. */
     fun rampCamera() {
@@ -623,7 +621,12 @@ fun CameraScreen() {
                 .snowSurface(RoundedCornerShape(percent = 50), elevation = 12.dp)
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            Box(Modifier.align(Alignment.CenterStart)) { Thumbnail(lastPhoto, context) { photoViewerUri = it } }
+            Box(Modifier.align(Alignment.CenterStart)) { Thumbnail(lastPhoto, context) {
+                if (!capturing) {
+                    viewerOpen = true
+                    clearGuidance()
+                }
+            } }
             Box(Modifier.align(Alignment.Center)) {
                 Shutter(if (guidance.phase == Phase.Aligned && autoStep == null && autoCapture) guidance.hold else 0f) { capture() }
             }
@@ -636,7 +639,11 @@ fun CameraScreen() {
         }
         Spacer(Modifier.weight(1f))
     }
-    photoViewerUri?.let { uri -> PhotoViewer(uri) { photoViewerUri = null } }
+    if (viewerOpen) PhotoViewer { newest, loaded ->
+        // The last photo may have been deleted in the viewer.
+        if (loaded) lastPhoto = newest
+        viewerOpen = false
+    }
 }
 
 private fun DrawScope.drawOverlay(
@@ -1105,50 +1112,14 @@ private fun AspectButton(square: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PhotoViewer(uri: Uri, onClose: () -> Unit) {
-    val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(initialValue = null, uri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.loadThumbnail(uri, Size(2048, 2048), null)
-            }.getOrNull()
-        }
-    }
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding()) {
-            bitmap?.let {
-                Image(
-                    it.asImageBitmap(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 64.dp),
-                    contentScale = ContentScale.Fit,
-                )
-            }
-            Box(
-                Modifier.align(Alignment.TopStart).padding(12.dp)
-                    .size(48.dp)
-                    .pressable(onClick = onClose)
-                    .snowSurface(CircleShape, elevation = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("×", color = Snow.Ink, fontSize = 30.sp, fontWeight = FontWeight.Light)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Thumbnail(uri: Uri?, context: Context, onOpen: (Uri) -> Unit) {
+private fun Thumbnail(uri: Uri?, context: Context, onOpen: () -> Unit) {
     val bitmap = remember(uri) {
         uri?.let { runCatching { context.contentResolver.loadThumbnail(it, Size(160, 160), null) }.getOrNull() }
     }
     Box(
         Modifier
             .size(56.dp)
-            .pressable(enabled = uri != null) { uri?.let(onOpen) }
+            .pressable(onClick = onOpen)
             .snowSurface(RoundedCornerShape(20.dp), elevation = 5.dp)
             .padding(4.dp),
         contentAlignment = Alignment.Center,

@@ -44,4 +44,16 @@
     <string name="debug_line">变焦 %1$.1f–%2$.1f× · 取景 %3$.2f× · 画面 %4$.2f× · %5$d ms · 增益 %6$.2f</string>
     <string name="aspect_ratio_portrait">3:4</string>
     <string name="aspect_ratio_square">1:1</string>
+    <string name="viewer_close">关闭</string>
+    <string name="viewer_counter">%1$d / %2$d</string>
+    <string name="viewer_share">分享</string>
+    <string name="viewer_delete">删除</string>
+    <string name="viewer_info">信息</string>
+    <string name="viewer_open_with">打开方式</string>
+    <string name="viewer_empty">还没有照片，拍一张就会显示在这里。</string>
+    <string name="viewer_load_failed">无法加载这张照片</string>
+    <string name="viewer_info_date">拍摄时间</string>
+    <string name="viewer_info_resolution">分辨率</string>
+    <string name="viewer_info_size">大小</string>
+    <string name="viewer_info_name">文件名</string>
 </resources>

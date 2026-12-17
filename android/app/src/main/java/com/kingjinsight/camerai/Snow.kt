@@ -253,3 +253,71 @@ fun CameraIcon(color: Color, modifier: Modifier) {
         drawCircle(color, s * 0.16f, Offset(s * 0.5f, s * 0.56f), style = line)
     }
 }
+
+/** Three joined dots for sharing. */
+@Composable
+fun ShareIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        val left = Offset(s * 0.24f, s * 0.50f)
+        val top = Offset(s * 0.74f, s * 0.20f)
+        val bottom = Offset(s * 0.74f, s * 0.80f)
+        drawLine(color, left, top, s * 0.09f, cap = StrokeCap.Round)
+        drawLine(color, left, bottom, s * 0.09f, cap = StrokeCap.Round)
+        for (dot in listOf(left, top, bottom)) drawCircle(color, s * 0.14f, dot)
+    }
+}
+
+/** Rounded bin for deleting. */
+@Composable
+fun TrashIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        val line = Stroke(s * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawLine(color, Offset(s * 0.14f, s * 0.25f), Offset(s * 0.86f, s * 0.25f), s * 0.09f, cap = StrokeCap.Round)
+        drawLine(color, Offset(s * 0.40f, s * 0.11f), Offset(s * 0.60f, s * 0.11f), s * 0.09f, cap = StrokeCap.Round)
+        val bin = Path().apply {
+            moveTo(s * 0.24f, s * 0.25f)
+            lineTo(s * 0.30f, s * 0.88f)
+            lineTo(s * 0.70f, s * 0.88f)
+            lineTo(s * 0.76f, s * 0.25f)
+        }
+        drawPath(bin, color, style = line)
+    }
+}
+
+/** Circled "i" for photo details. */
+@Composable
+fun InfoIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        drawCircle(color, s * 0.40f, Offset(s / 2, s / 2), style = Stroke(s * 0.09f))
+        drawLine(color, Offset(s * 0.5f, s * 0.46f), Offset(s * 0.5f, s * 0.70f), s * 0.11f, cap = StrokeCap.Round)
+        drawCircle(color, s * 0.065f, Offset(s * 0.5f, s * 0.31f))
+    }
+}
+
+/** Arrow leaving a box, for opening in another app. */
+@Composable
+fun OpenIcon(color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val s = size.minDimension
+        val line = Stroke(s * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val box = Path().apply {
+            moveTo(s * 0.40f, s * 0.20f)
+            lineTo(s * 0.14f, s * 0.20f)
+            lineTo(s * 0.14f, s * 0.86f)
+            lineTo(s * 0.80f, s * 0.86f)
+            lineTo(s * 0.80f, s * 0.60f)
+        }
+        drawPath(box, color, style = line)
+        val arrow = Path().apply {
+            moveTo(s * 0.58f, s * 0.14f)
+            lineTo(s * 0.86f, s * 0.14f)
+            lineTo(s * 0.86f, s * 0.42f)
+            moveTo(s * 0.86f, s * 0.14f)
+            lineTo(s * 0.46f, s * 0.54f)
+        }
+        drawPath(arrow, color, style = line)
+    }
+}
