@@ -884,16 +884,16 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
         val ys = FloatArray(count)
         val phases = FloatArray(count)
         val radii = FloatArray(count)
-        val colors = LongArray(count)
+        val colors = Array(count) { Color.Transparent }
         val group = IntArray(count)
         val member = IntArray(count)
-        val palette = longArrayOf(
-            Color(0xFF8DEBE4).value,
-            Color(0xFF80DDF0).value,
-            Color(0xFF9BCFF5).value,
-            Color(0xFFB8C7F5).value,
-            Color(0xFFC9B8F0).value,
-            Color(0xFFE5B5D9).value,
+        val palette = arrayOf(
+            Color(0xFF8DEBE4),
+            Color(0xFF80DDF0),
+            Color(0xFF9BCFF5),
+            Color(0xFFB8C7F5),
+            Color(0xFFC9B8F0),
+            Color(0xFFE5B5D9),
         )
         for (i in 0 until count) {
             val col = i % 14
@@ -916,23 +916,21 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
         ParticleField(xs, ys, phases, radii, colors, group, member, 1.65f * dp, 2.1f * dp)
     }
 
-    LaunchedEffect(visible) {
-        if (visible) {
-            visibility.animateTo(1f, androidx.compose.animation.core.tween(180))
-        } else {
-            visibility.animateTo(0f, androidx.compose.animation.core.tween(300))
-        }
-    }
-
     LaunchedEffect(staticMode, visible) {
-        if (staticMode || !visible) {
+        if (staticMode) {
+            opacity.floatValue = if (visible) 0.72f else 0f
             clock.floatValue = 0f
         } else {
             var previous = 0L
             while (true) {
                 withFrameNanos { now ->
                     if (previous != 0L) {
-                        clock.floatValue += ((now - previous) / 1_000_000_000f)
+                        val delta = (now - previous) / 1_000_000_000f
+                        clock.floatValue += delta
+                        val target = if (visible) 1f else 0f
+                        val duration = if (visible) 0.18f else 0.30f
+                        val step = (delta / duration).coerceIn(0f, 1f)
+                        opacity.floatValue += (target - opacity.floatValue) * step
                     }
                     previous = now
                 }
@@ -941,11 +939,7 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
     }
 
     Canvas(modifier) {
-        val alpha = if (staticMode) {
-            if (visible) 0.72f else 0f
-        } else {
-            visibility.value
-        }
+        val alpha = opacity.floatValue
         if (alpha <= 0.001f) return@Canvas
 
         val w = size.width
@@ -975,7 +969,7 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
             val x = anchorX + (targetX - anchorX) * bloom
             val y = anchorY + (targetY - anchorY) * bloom
             val shimmer = 0.78f + 0.22f * sin(time * 3.2f + i * 0.71f)
-            val color = Color(field.colors[i])
+            val color = field.colors[i]
             val particleAlpha = (alpha * shimmer * (0.30f + 0.70f * bloom)).coerceIn(0f, 1f)
 
             if (local < 0.52f && bloom < 0.23f) {
@@ -1020,7 +1014,7 @@ private data class ParticleField(
     val ys: FloatArray,
     val phases: FloatArray,
     val radii: FloatArray,
-    val colors: LongArray,
+    val colors: Array<Color>,
     val groups: IntArray,
     val members: IntArray,
     val pillLength: Float,
