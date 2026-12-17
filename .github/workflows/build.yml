@@ -9,8 +9,12 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - run: cd android && bash gradlew testDebugUnitTest assembleDebug
+      - run: cd android && bash gradlew testDebugUnitTest assembleDebug assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: CamerAI
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CamerAI-release
+          path: android/app/build/outputs/apk/release/app-release.apk

@@ -57,4 +57,5 @@
     <string name="viewer_info_size">大小</string>
     <string name="viewer_info_name">文件名</string>
     <string name="signature">Juned 用爱制作</string>
+    <string name="loading_camera">正在准备相机…</string>
 </resources>

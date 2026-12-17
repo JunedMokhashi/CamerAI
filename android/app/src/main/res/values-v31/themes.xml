@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.CamerAI" parent="Base.Theme.CamerAI">
+        <item name="android:windowSplashScreenBackground">@color/snow_ice</item>
+    </style>
+</resources>

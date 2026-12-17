@@ -1,12 +1,13 @@
 <resources>
     <!-- Colours match the ends of Snow.Backdrop. Dark icons on the light bars. -->
-    <style name="Theme.CamerAI" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Base.Theme.CamerAI" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/snow_ice</item>
         <item name="android:statusBarColor">@color/snow_ice</item>
         <item name="android:navigationBarColor">@color/snow_pale_blue</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
+    <style name="Theme.CamerAI" parent="Base.Theme.CamerAI" />
 
     <color name="snow_ice">#FFF4F8FD</color>
     <color name="snow_pale_blue">#FFDDE8F6</color>

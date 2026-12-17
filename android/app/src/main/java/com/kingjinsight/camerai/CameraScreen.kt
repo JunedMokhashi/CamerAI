@@ -33,7 +33,12 @@ import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -139,6 +144,8 @@ private const val ZOOM_OUT_RATE = 6f
 private const val LEVEL_DEGREES = 1.5f
 /** After a pinch or zoom tap, auto framing waits this long before it may start. */
 private const val MANUAL_ZOOM_QUIET_MS = 600L
+/** A start faster than this never shows the loading card. */
+private const val LOADING_DELAY_MS = 300L
 private val VIEWFINDER_SHAPE = RoundedCornerShape(24.dp)
 
 private val Amber = Color(0xFFFFC83D)
@@ -200,6 +207,8 @@ fun CameraScreen() {
     var inferenceMs by remember { mutableLongStateOf(0L) }
     var gain by remember { mutableFloatStateOf(0f) }
     var frozen by remember { mutableStateOf<Bitmap?>(null) }
+    var modelReady by remember { mutableStateOf(false) }
+    var previewStreaming by remember { mutableStateOf(false) }
     var lastPhoto by remember { mutableStateOf<Uri?>(null) }
     var viewerOpen by remember { mutableStateOf(false) }
     val zoomAnim = remember { Animatable(1f) }
@@ -321,8 +330,6 @@ fun CameraScreen() {
     }
 
     DisposableEffect(lifecycleOwner) {
-        val model = CompositionModel(context)
-        val subjects = SubjectDetector()
         val executor = Executors.newSingleThreadExecutor()
         val analysis = ImageAnalysis.Builder()
             .setResolutionSelector(
@@ -334,28 +341,42 @@ fun CameraScreen() {
             .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
             .build()
         val main = ContextCompat.getMainExecutor(context)
-        analysis.setAnalyzer(executor, CompositionAnalyzer(
-            model,
-            subjects,
-            zoom = {
-                val settled = SystemClock.elapsedRealtime() - zoomChangedAt > ZOOM_SETTLE_MS
-                if (guiding() && settled && !capturing && camera != null) ZoomSnapshot(frameZoom, max(userZoom, frameZoom)) else null
-            },
-            motion = motion,
-            locked = { cz, rot -> engine.lockedFrameBox(cz, rot) },
-        ) { suggestion, ms ->
-            main.execute {
-                // A frame analysed before guidance was paused must not lock a target.
-                if (!guiding()) return@execute
-                inferenceMs = ms
-                gain = suggestion.gain
-                engine.onSuggestion(suggestion)
-                // Frame -> viewfinder coordinates: the viewfinder is a centered digital crop of the frame.
-                val d = max(userZoom, frameZoom) / suggestion.cameraZoom
-                heads = suggestion.heads.map { Box(0.5f + (it.cx - 0.5f) * d, 0.5f + (it.cy - 0.5f) * d, it.w * d, it.h * d) }
-                tick = SystemClock.elapsedRealtime()
+        // Loading takes a while, so it runs off the main thread; the preview does not wait for it.
+        // These are only touched on [executor], which runs the closing in onDispose after this.
+        var model: CompositionModel? = null
+        var subjects: SubjectDetector? = null
+        var disposed = false
+        executor.execute {
+            val loadedModel = CompositionModel(context).also { model = it }
+            val loadedSubjects = SubjectDetector().also { subjects = it }
+            val analyzer = CompositionAnalyzer(
+                loadedModel,
+                loadedSubjects,
+                zoom = {
+                    val settled = SystemClock.elapsedRealtime() - zoomChangedAt > ZOOM_SETTLE_MS
+                    if (guiding() && settled && !capturing && camera != null) ZoomSnapshot(frameZoom, max(userZoom, frameZoom)) else null
+                },
+                motion = motion,
+                locked = { cz, rot -> engine.lockedFrameBox(cz, rot) },
+            ) { suggestion, ms ->
+                main.execute {
+                    // A frame analysed before guidance was paused must not lock a target.
+                    if (!guiding()) return@execute
+                    inferenceMs = ms
+                    gain = suggestion.gain
+                    engine.onSuggestion(suggestion)
+                    // Frame -> viewfinder coordinates: the viewfinder is a centered digital crop of the frame.
+                    val d = max(userZoom, frameZoom) / suggestion.cameraZoom
+                    heads = suggestion.heads.map { Box(0.5f + (it.cx - 0.5f) * d, 0.5f + (it.cy - 0.5f) * d, it.w * d, it.h * d) }
+                    tick = SystemClock.elapsedRealtime()
+                }
             }
-        })
+            main.execute {
+                if (disposed) return@execute
+                analysis.setAnalyzer(executor, analyzer)
+                modelReady = true
+            }
+        }
 
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
@@ -410,6 +431,10 @@ fun CameraScreen() {
             setZoom(1f)
         }, main)
 
+        previewView.previewStreamState.observe(lifecycleOwner) {
+            if (it == PreviewView.StreamState.STREAMING) previewStreaming = true
+        }
+
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> motion.start()
@@ -421,10 +446,11 @@ fun CameraScreen() {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             motion.stop()
+            disposed = true
             analysis.clearAnalyzer()
             executor.execute {
-                model.close()
-                subjects.close()
+                model?.close()
+                subjects?.close()
             }
             executor.shutdown()
             runCatching { providerFuture.get().unbindAll() }
@@ -519,7 +545,7 @@ fun CameraScreen() {
             val horizon = if (showLevel) Geometry.horizon(motion.rotation) else null
             val guided = guiding()
             Canvas(Modifier.fillMaxSize()) { drawOverlay(guidance, autoStep, heads, horizon, showGrid, guided) }
-            if (guided && guidance.phase == Phase.Searching && !capturing && autoStep == null) {
+            if (guided && modelReady && guidance.phase == Phase.Searching && !capturing && autoStep == null) {
                 AnalyzingDotClusters(Modifier.fillMaxSize())
             }
             val cameraStatus = when {
@@ -533,7 +559,7 @@ fun CameraScreen() {
                 Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 56.dp, end = 56.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (guided) {
+                if (guided && modelReady) {
                     HintChip(guidance, autoStep != null, autoCapture, onReframe = {
                         cancelAutoFrame()
                         engine.forgetFramed()
@@ -548,6 +574,10 @@ fun CameraScreen() {
                     )
                 }
             }
+            LoadingOverlay(
+                ready = (previewStreaming && modelReady) || cameraError != null,
+                modifier = Modifier.align(Alignment.Center),
+            )
             ZoomControls(
                 zoomPresets, minZoom, maxZoom, viewZoom, guidance.targetZoom.takeIf { autoStep == null },
                 // The side padding keeps the chips clear of the wand button.
@@ -849,6 +879,44 @@ private fun HintChip(g: Guidance, framing: Boolean, autoCapture: Boolean, onRefr
                 Text(stringResource(R.string.hint_reframe), color = Snow.AccentDeep, fontSize = 12.sp,
                     fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp))
             }
+        }
+    }
+}
+
+/** "Getting ready" card. It waits a moment before appearing, so a fast start never shows it. */
+@Composable
+private fun LoadingOverlay(ready: Boolean, modifier: Modifier) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(ready) {
+        if (!ready) delay(LOADING_DELAY_MS)
+        visible = !ready
+    }
+    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(250), label = "loadingFade")
+    if (!visible && alpha == 0f) return
+    val angle = rememberInfiniteTransition(label = "loading").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(1_400, easing = LinearEasing)),
+        label = "loadingRing",
+    )
+    // The padding is inside the faded layer, so the card's shadow is not cut off while fading.
+    Box(modifier.graphicsLayer { this.alpha = alpha }.padding(16.dp)) {
+        Column(
+            Modifier
+                .glassSurface(RoundedCornerShape(24.dp), overCamera = true)
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Canvas(Modifier.size(36.dp)) {
+                val line = Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(Snow.SoftGrey.copy(alpha = 0.5f), style = line)
+                drawArc(Snow.Accent, angle.value, 100f, useCenter = false, style = line)
+            }
+            Text(
+                stringResource(R.string.loading_camera),
+                color = Snow.Ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 12.dp),
+            )
         }
     }
 }
