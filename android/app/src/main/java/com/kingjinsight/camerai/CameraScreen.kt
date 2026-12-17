@@ -913,7 +913,7 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
                 .toInt().coerceIn(0, palette.lastIndex)
             colors[i] = palette[p]
         }
-        ParticleField(xs, ys, phases, radii, colors, group, member, 1.65f * dp, 2.1f * dp)
+        ParticleField(xs, ys, phases, radii, colors, group, member, 4f * dp, 1.5f * dp)
     }
 
     LaunchedEffect(staticMode, visible) {
@@ -974,9 +974,9 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
             val color = field.colors[i]
             val particleAlpha = (alpha * shimmer * (0.30f + 0.70f * bloom)).coerceIn(0f, 1f)
 
-            if (local < 0.52f && bloom < 0.23f) {
-                if (member == 0) {
-                    val pillAlpha = alpha * (1f - (local / 0.52f)).coerceIn(0f, 1f)
+            if (local >= 0f && bloom < 0.23f && (local < 0.52f || local >= 2.95f)) {
+                if (local < 0.22f && member == 0) {
+                    val pillAlpha = alpha * (1f - (local / 0.22f)).coerceIn(0f, 1f)
                     val halfW = field.pillLength * 0.5f
                     val halfH = field.pillThickness * 0.5f
                     val tilt = ((g % 5) - 2) * 4f
@@ -989,7 +989,7 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
                         )
                     }
                 }
-                if (local >= 0.22f && member < 4) {
+                if ((local >= 0.22f && local < 0.52f || local >= 2.95f) && member < 4) {
                     val dx = if (member % 2 == 0) -1f else 1f
                     val dy = if (member < 2) -1f else 1f
                     val spread = field.pillThickness * 0.9f
