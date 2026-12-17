@@ -12,6 +12,7 @@ import android.hardware.camera2.TotalCaptureResult
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Size
 import android.util.Rational
 import android.widget.Toast
@@ -519,8 +520,11 @@ fun CameraScreen() {
             val horizon = if (showLevel) Geometry.horizon(motion.rotation) else null
             val guided = guiding()
             Canvas(Modifier.fillMaxSize()) { drawOverlay(guidance, autoStep, heads, horizon, showGrid, guided) }
-            if (guided && guidance.phase == Phase.Searching && !capturing && autoStep == null) {
-                AnalyzingDotClusters(Modifier.fillMaxSize())
+            if (guided && !capturing && autoStep == null) {
+                AnalyzingDotClusters(
+                    Modifier.fillMaxSize(),
+                    visible = guidance.phase == Phase.Searching,
+                )
             }
             val cameraStatus = when {
                 cameraError != null -> cameraError
@@ -853,48 +857,175 @@ private fun HintChip(g: Guidance, framing: Boolean, autoCapture: Boolean, onRefr
     }
 }
 
-/** Snow-white dot clusters with an ink edge stay legible over bright and dark previews. */
+/**
+ * Lightweight particle field for analysis. Particle data is generated once; the Canvas draw pass
+ * only reads primitive arrays and issues draw calls. One frame clock drives the whole field.
+ */
 @Composable
-private fun AnalyzingDotClusters(modifier: Modifier = Modifier) {
-    val rotation = remember { Animatable(0f) }
-    val twinkle = remember { Animatable(0.35f) }
-    LaunchedEffect(Unit) {
-        launch {
-            while (true) {
-                rotation.animateTo(360f, tween(3_600))
-                rotation.snapTo(0f)
-            }
+private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean) {
+    val context = LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val animationScale = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            )
+        }.getOrDefault(1f)
+    }
+    val staticMode = animationScale <= 0f
+    val clock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val visibility = remember { androidx.compose.runtime.Animatable(0f) }
+    val field = remember(density) {
+        val dp = density.density
+        val count = 140
+        val xs = FloatArray(count)
+        val ys = FloatArray(count)
+        val phases = FloatArray(count)
+        val radii = FloatArray(count)
+        val colors = LongArray(count)
+        val group = IntArray(count)
+        val member = IntArray(count)
+        val palette = longArrayOf(
+            Color(0xFF8DEBE4).value,
+            Color(0xFF80DDF0).value,
+            Color(0xFF9BCFF5).value,
+            Color(0xFFB8C7F5).value,
+            Color(0xFFC9B8F0).value,
+            Color(0xFFE5B5D9).value,
+        )
+        for (i in 0 until count) {
+            val col = i % 14
+            val row = i / 14
+            val jitterX = (((i * 37 + 11) % 17) - 8) / 100f
+            val jitterY = (((i * 23 + 5) % 19) - 9) / 110f
+            xs[i] = ((col + 0.5f) / 14f + jitterX / 14f).coerceIn(0.015f, 0.985f)
+            ys[i] = ((row + 0.5f) / 10f + jitterY / 10f).coerceIn(0.015f, 0.985f)
+            group[i] = i / 7
+            member[i] = i % 7
+            val g = group[i]
+            val gr = g / 4
+            val gc = g % 4
+            phases[i] = (gr + gc) / 7f
+            radii[i] = (0.78f + ((i * 13) % 7) * 0.075f) * dp
+            val p = ((xs[i] * 0.58f + ys[i] * 0.42f) * (palette.size - 1))
+                .toInt().coerceIn(0, palette.lastIndex)
+            colors[i] = palette[p]
         }
-        launch {
-            while (true) {
-                twinkle.animateTo(0.95f, tween(520))
-                twinkle.animateTo(0.35f, tween(520))
-            }
+        ParticleField(xs, ys, phases, radii, colors, group, member, 1.65f * dp, 2.1f * dp)
+    }
+
+    LaunchedEffect(visible) {
+        if (visible) {
+            visibility.animateTo(1f, androidx.compose.animation.core.tween(180))
+        } else {
+            visibility.animateTo(0f, androidx.compose.animation.core.tween(300))
         }
     }
-    Canvas(modifier) {
-        val pitch = 4.dp.toPx()
-        val radius = 1.05.dp.toPx()
-        for (row in 0..4) {
-            for (column in 0..3) {
-                val center = Offset(size.width * (column + 0.5f) / 4f, size.height * (row + 0.5f) / 5f)
-                rotate(rotation.value + (row * 4 + column) * 7f, center) {
-                    for (dotY in -1..1) {
-                        for (dotX in -1..1) {
-                            if (dotX != 0 || dotY != 0) {
-                                val point = Offset(center.x + dotX * pitch, center.y + dotY * pitch)
-                                val phase = ((row * 4 + column + dotX + dotY + 8) % 5) * 0.08f
-                                val alpha = (twinkle.value - phase).coerceIn(0.2f, 0.95f)
-                                drawCircle(Snow.Ink.copy(alpha = 0.72f), radius + 0.8.dp.toPx(), point)
-                                drawCircle(Snow.White.copy(alpha = alpha), radius, point)
-                            }
-                        }
+
+    LaunchedEffect(staticMode, visible) {
+        if (staticMode || !visible) {
+            clock.floatValue = 0f
+        } else {
+            var previous = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    if (previous != 0L) {
+                        clock.floatValue += ((now - previous) / 1_000_000_000f)
                     }
+                    previous = now
                 }
             }
         }
     }
+
+    Canvas(modifier) {
+        val alpha = if (staticMode) {
+            if (visible) 0.72f else 0f
+        } else {
+            visibility.value
+        }
+        if (alpha <= 0.001f) return@Canvas
+
+        val w = size.width
+        val h = size.height
+        val time = if (staticMode) 0.82f else clock.floatValue
+        val cycle = 3.35f
+        val count = field.xs.size
+        for (i in 0 until count) {
+            val g = field.groups[i]
+            val member = field.members[i]
+            val wave = field.phases[i] * 0.72f
+            val local = ((time - wave + cycle * 4f) % cycle)
+            val bloom = when {
+                local < 0.22f -> 0f
+                local < 0.52f -> ((local - 0.22f) / 0.30f) * 0.22f
+                local < 1.30f -> 0.22f + ((local - 0.52f) / 0.78f) * 0.78f
+                local < 2.35f -> 1f
+                local < 2.95f -> 1f - ((local - 2.35f) / 0.60f) * 0.78f
+                else -> 0.22f
+            }
+            val anchorCol = g % 4
+            val anchorRow = g / 4
+            val anchorX = w * (anchorCol + 0.5f) / 4f
+            val anchorY = h * (anchorRow + 0.5f) / 5f
+            val targetX = field.xs[i] * w
+            val targetY = field.ys[i] * h
+            val x = anchorX + (targetX - anchorX) * bloom
+            val y = anchorY + (targetY - anchorY) * bloom
+            val shimmer = 0.78f + 0.22f * sin(time * 3.2f + i * 0.71f)
+            val color = Color(field.colors[i])
+            val particleAlpha = (alpha * shimmer * (0.30f + 0.70f * bloom)).coerceIn(0f, 1f)
+
+            if (local < 0.52f && bloom < 0.23f) {
+                if (member == 0) {
+                    val pillAlpha = alpha * (1f - (local / 0.52f)).coerceIn(0f, 1f)
+                    val halfW = field.pillLength * 0.5f
+                    val halfH = field.pillThickness * 0.5f
+                    val tilt = ((g % 5) - 2) * 4f
+                    rotate(tilt, Offset(anchorX, anchorY)) {
+                        drawRoundRect(
+                            color.copy(alpha = pillAlpha * 0.82f),
+                            Offset(anchorX - halfW, anchorY - halfH),
+                            androidx.compose.ui.geometry.Size(field.pillLength, field.pillThickness),
+                            androidx.compose.ui.geometry.CornerRadius(halfH),
+                        )
+                    }
+                }
+                if (local >= 0.22f && member < 4) {
+                    val dx = if (member % 2 == 0) -1f else 1f
+                    val dy = if (member < 2) -1f else 1f
+                    val spread = field.pillThickness * 0.9f
+                    drawCircle(
+                        color.copy(alpha = alpha * 0.88f),
+                        field.radii[i] * 0.78f,
+                        Offset(anchorX + dx * spread, anchorY + dy * spread),
+                    )
+                }
+            } else if (particleAlpha > 0.01f) {
+                val radius = field.radii[i] * (0.82f + 0.18f * shimmer)
+                drawCircle(
+                    color.copy(alpha = particleAlpha),
+                    radius,
+                    Offset(x, y),
+                )
+            }
+        }
+    }
 }
+
+private data class ParticleField(
+    val xs: FloatArray,
+    val ys: FloatArray,
+    val phases: FloatArray,
+    val radii: FloatArray,
+    val colors: LongArray,
+    val groups: IntArray,
+    val members: IntArray,
+    val pillLength: Float,
+    val pillThickness: Float,
+)
 
 @Composable
 private fun PanHint.label(): String = stringResource(
