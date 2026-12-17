@@ -933,6 +933,7 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
                         opacity.floatValue += (target - opacity.floatValue) * step
                     }
                     previous = now
+                    if (!visible && opacity.floatValue <= 0.001f) return@withFrameNanos
                 }
             }
         }
@@ -951,7 +952,8 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
             val g = field.groups[i]
             val member = field.members[i]
             val wave = field.phases[i] * 0.72f
-            val local = ((time - wave + cycle * 4f) % cycle)
+            val elapsed = time - wave
+            val local = if (elapsed < 0f) -0.01f else elapsed % cycle
             val bloom = when {
                 local < 0.22f -> 0f
                 local < 0.52f -> ((local - 0.22f) / 0.30f) * 0.22f
