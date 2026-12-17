@@ -933,8 +933,8 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
                         opacity.floatValue += (target - opacity.floatValue) * step
                     }
                     previous = now
-                    if (!visible && opacity.floatValue <= 0.001f) return@withFrameNanos
                 }
+                if (!visible && opacity.floatValue <= 0.001f) break
             }
         }
     }
