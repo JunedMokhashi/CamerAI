@@ -930,7 +930,11 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
                         val target = if (visible) 1f else 0f
                         val duration = if (visible) 0.18f else 0.30f
                         val step = (delta / duration).coerceIn(0f, 1f)
-                        opacity.floatValue += (target - opacity.floatValue) * step
+                        opacity.floatValue = if (visible) {
+                            (opacity.floatValue + step).coerceAtMost(1f)
+                        } else {
+                            (opacity.floatValue - step).coerceAtLeast(0f)
+                        }
                     }
                     previous = now
                 }
@@ -960,7 +964,7 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
                 local < 1.30f -> 0.22f + ((local - 0.52f) / 0.78f) * 0.78f
                 local < 2.35f -> 1f
                 local < 2.95f -> 1f - ((local - 2.35f) / 0.60f) * 0.78f
-                else -> 0.22f
+                else -> 0f
             }
             val anchorCol = g % 4
             val anchorRow = g / 4
