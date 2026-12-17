@@ -1002,7 +1002,7 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
                         Offset(anchorX + dx * spread, anchorY + dy * spread),
                     )
                 }
-            } else if (particleAlpha > 0.01f) {
+            } else if (local >= 0.52f && local < 2.95f && particleAlpha > 0.01f) {
                 val radius = field.radii[i] * (0.82f + 0.18f * shimmer)
                 drawCircle(
                     color.copy(alpha = particleAlpha),
