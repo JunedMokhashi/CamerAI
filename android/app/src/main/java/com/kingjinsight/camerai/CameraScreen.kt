@@ -876,7 +876,7 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
     }
     val staticMode = animationScale <= 0f
     val clock = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val visibility = remember { androidx.compose.runtime.Animatable(0f) }
+    val opacity = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val field = remember(density) {
         val dp = density.density
         val count = 140
