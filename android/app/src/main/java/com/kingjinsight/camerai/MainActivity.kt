@@ -47,14 +47,15 @@ class MainActivity : ComponentActivity() {
                 CameraScreen()
             } else {
                 Box(
-                    Modifier.fillMaxSize().background(Snow.Backdrop).systemBarsPadding().padding(32.dp),
+                    Modifier.fillMaxSize().background(Snow.Backdrop).glassBackdrop(centerY = 0.5f)
+                        .systemBarsPadding().padding(32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .pressable { request.launch(Manifest.permission.CAMERA) }
-                            .snowSurface(RoundedCornerShape(36.dp), elevation = 14.dp)
+                            .glassPressable(RoundedCornerShape(36.dp)) { request.launch(Manifest.permission.CAMERA) }
+                            .glassSurface(RoundedCornerShape(36.dp), shadow = 14.dp)
                             .padding(horizontal = 24.dp, vertical = 32.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {

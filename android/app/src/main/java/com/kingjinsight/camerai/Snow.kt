@@ -17,18 +17,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -84,6 +94,78 @@ fun Modifier.snowSurface(
     .background(Brush.verticalGradient(0f to colors.first(), 0.45f to colors[1], 1f to colors.last()))
     .border(1.dp, Brush.verticalGradient(listOf(Snow.White, colors.last(), Snow.SoftGrey)), shape)
 
+/** Brushes for the glass look, built once. */
+private object Glass {
+    /** Over the plain background. */
+    val Fill = Brush.verticalGradient(
+        0f to Snow.White.copy(alpha = 0.72f),
+        0.5f to Snow.White.copy(alpha = 0.55f),
+        1f to Snow.Ice.copy(alpha = 0.64f),
+    )
+
+    /** Over the live camera: stronger, so dark text stays legible on dark scenes. */
+    val CameraFill = Brush.verticalGradient(
+        0f to Snow.White.copy(alpha = 0.86f),
+        0.5f to Snow.Ice.copy(alpha = 0.74f),
+        1f to Snow.PaleBlue.copy(alpha = 0.78f),
+    )
+    val Accent = Brush.verticalGradient(Snow.Blue)
+    val Highlight = Brush.verticalGradient(
+        0f to Snow.White.copy(alpha = 0.45f),
+        0.4f to Snow.White.copy(alpha = 0f),
+    )
+
+    /** Bright at the top left, faint at the bottom right. */
+    val Rim = Brush.linearGradient(
+        listOf(Snow.White, Snow.White.copy(alpha = 0.55f), Snow.White.copy(alpha = 0.2f)),
+    )
+}
+
+/**
+ * Simulated frosted glass: a translucent fill, a top highlight, a rim and a soft blue shadow.
+ * Nothing is blurred behind it. [shape] must be a rounded rectangle or circle.
+ */
+fun Modifier.glassSurface(
+    shape: Shape,
+    overCamera: Boolean = false,
+    accent: Boolean = false,
+    shadow: Dp = 8.dp,
+): Modifier = this
+    .drawWithCache {
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val radius = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
+        val inside = Path().apply { addOutline(outline) }
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.BLACK
+            setShadowLayer(shadow.toPx(), 0f, shadow.toPx() / 3, Snow.Shade.copy(alpha = 0.3f).toArgb())
+        }
+        onDrawBehind {
+            // Only the shadow outside the shape is kept; an elevation shadow would show through the glass.
+            clipPath(inside, ClipOp.Difference) {
+                drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, radius, radius, paint) }
+            }
+        }
+    }
+    .clip(shape)
+    .background(if (accent) Glass.Accent else if (overCamera) Glass.CameraFill else Glass.Fill)
+    .background(Glass.Highlight)
+    .border(1.dp, Glass.Rim, shape)
+
+/** Soft pastel blobs for the glass to sit on. [centerY] is their height as a fraction of the area. */
+fun Modifier.glassBackdrop(centerY: Float): Modifier = drawWithCache {
+    fun blob(color: Color, x: Float, y: Float, radius: Float) = Brush.radialGradient(
+        listOf(color, color.copy(alpha = 0f)),
+        center = Offset(size.width * x, size.height * y),
+        radius = size.width * radius,
+    )
+    val blobs = listOf(
+        blob(Color(0xB3BFE3FF), 0.1f, centerY - 0.02f, 0.65f),
+        blob(Color(0x99D9CCFF), 0.9f, centerY, 0.6f),
+        blob(Color(0xCCFFFFFF), 0.5f, centerY + 0.05f, 0.45f),
+    )
+    onDrawBehind { blobs.forEach { drawRect(it) } }
+}
+
 /**
  * Tap handling with a press-down scale and haptic feedback. Put it before [snowSurface] in the
  * chain, so the shadows shrink together with the control.
@@ -91,6 +173,21 @@ fun Modifier.snowSurface(
 fun Modifier.pressable(
     enabled: Boolean = true,
     role: Role = Role.Button,
+    onClick: () -> Unit,
+): Modifier = tappable(0.92f, null, enabled, role, onClick)
+
+/** [pressable] for glass: a gentler dip and a slight brightening of [shape]. Put it before [glassSurface]. */
+fun Modifier.glassPressable(
+    shape: Shape,
+    role: Role = Role.Button,
+    onClick: () -> Unit,
+): Modifier = tappable(0.96f, shape, true, role, onClick)
+
+private fun Modifier.tappable(
+    pressedScale: Float,
+    liftShape: Shape?,
+    enabled: Boolean,
+    role: Role,
     onClick: () -> Unit,
 ): Modifier = composed {
     val view = LocalView.current
@@ -101,7 +198,7 @@ fun Modifier.pressable(
     LaunchedEffect(interactions) {
         interactions.interactions.collect { interaction ->
             when (interaction) {
-                is PressInteraction.Press -> scale.animateTo(0.92f, tween(70))
+                is PressInteraction.Press -> scale.animateTo(pressedScale, tween(70))
                 is PressInteraction.Release, is PressInteraction.Cancel ->
                     scale.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium))
             }
@@ -111,6 +208,15 @@ fun Modifier.pressable(
     graphicsLayer {
         scaleX = scale.value
         scaleY = scale.value
+    }.drawWithContent {
+        drawContent()
+        if (liftShape != null) {
+            // Read in the draw phase, so pressing does not recompose.
+            val pressed = ((1f - scale.value) / (1f - pressedScale)).coerceIn(0f, 1f)
+            if (pressed > 0f) {
+                drawOutline(liftShape.createOutline(size, layoutDirection, this), Color.White.copy(alpha = 0.2f * pressed))
+            }
+        }
     }.clickable(
         interactionSource = interactions,
         indication = null,

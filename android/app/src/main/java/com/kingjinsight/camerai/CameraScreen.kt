@@ -44,7 +44,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,6 +97,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -142,6 +143,7 @@ private val VIEWFINDER_SHAPE = RoundedCornerShape(24.dp)
 
 private val Amber = Color(0xFFFFC83D)
 private val Green = Color(0xFF4CD964)
+private val SignatureColor = Color(0xFF5A6B8C)
 private val RingColors = listOf(Color(0xFF5EE7FF), Color(0xFF8C7BFF), Color(0xFFFF6FB5), Color(0xFFFFC83D))
 /** Dark edge drawn under overlay lines so they stay visible on bright scenes. */
 private val Halo = Color.Black.copy(alpha = 0.35f)
@@ -474,6 +476,7 @@ fun CameraScreen() {
         Modifier
             .fillMaxSize()
             .background(Snow.Backdrop)
+            .glassBackdrop(centerY = 0.8f)
             .systemBarsPadding()
     ) {
         // The margin comes before aspectRatio, so the viewfinder keeps the exact shape of the saved photo.
@@ -618,7 +621,7 @@ fun CameraScreen() {
             Modifier
                 .padding(horizontal = 16.dp)
                 .fillMaxWidth()
-                .snowSurface(RoundedCornerShape(percent = 50), elevation = 12.dp)
+                .glassSurface(RoundedCornerShape(percent = 50), shadow = 12.dp)
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Box(Modifier.align(Alignment.CenterStart)) { Thumbnail(lastPhoto, context) {
@@ -637,7 +640,14 @@ fun CameraScreen() {
                 }
             }
         }
-        Spacer(Modifier.weight(1f))
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Text(
+                stringResource(R.string.signature),
+                color = SignatureColor, fontSize = 11.sp, letterSpacing = 1.sp,
+                fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
     if (viewerOpen) PhotoViewer { newest, loaded ->
         // The last photo may have been deleted in the viewer.
@@ -812,7 +822,7 @@ private fun HintChip(g: Guidance, framing: Boolean, autoCapture: Boolean, onRefr
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
-            Modifier.snowSurface(RoundedCornerShape(percent = 50), elevation = 6.dp)
+            Modifier.glassSurface(RoundedCornerShape(percent = 50), overCamera = true)
                 .padding(horizontal = 16.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -829,8 +839,9 @@ private fun HintChip(g: Guidance, framing: Boolean, autoCapture: Boolean, onRefr
         }
         if (g.phase == Phase.Guiding || g.phase == Phase.Aligned) {
             Row(
-                Modifier.padding(top = 8.dp).pressable(onClick = onReframe)
-                    .snowSurface(RoundedCornerShape(percent = 50), elevation = 5.dp)
+                Modifier.padding(top = 8.dp)
+                    .glassPressable(RoundedCornerShape(percent = 50), onClick = onReframe)
+                    .glassSurface(RoundedCornerShape(percent = 50), overCamera = true, shadow = 6.dp)
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -940,13 +951,13 @@ private fun ZoomControls(
                 val active = p == selected
                 // The touch target is larger than the chip itself.
                 Box(
-                    Modifier.size(40.dp).pressable { onZoom(p) },
+                    Modifier.size(40.dp).glassPressable(CircleShape) { onZoom(p) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         Modifier
                             .size(if (active) 36.dp else 30.dp)
-                            .snowSurface(CircleShape, elevation = 3.dp, colors = if (active) Snow.Blue else Snow.Frost),
+                            .glassSurface(CircleShape, overCamera = true, accent = active, shadow = 4.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -971,8 +982,8 @@ private fun Shutter(progress: Float, onClick: () -> Unit) {
     Box(
         Modifier
             .size(80.dp)
-            .pressable(onClick = onClick)
-            .snowSurface(CircleShape, elevation = 8.dp),
+            .glassPressable(CircleShape, onClick = onClick)
+            .glassSurface(CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         // The groove between the rim and the button holds the hold-progress ring.
@@ -998,9 +1009,9 @@ private fun Shutter(progress: Float, onClick: () -> Unit) {
 private fun AutoCaptureControl(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Column(
         Modifier
-            .pressable(role = Role.Switch) { onCheckedChange(!checked) }
+            .glassPressable(RoundedCornerShape(22.dp), role = Role.Switch) { onCheckedChange(!checked) }
             .semantics { toggleableState = ToggleableState(checked) }
-            .snowSurface(RoundedCornerShape(22.dp), elevation = 5.dp)
+            .glassSurface(RoundedCornerShape(22.dp), shadow = 6.dp)
             .padding(horizontal = 9.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -1033,7 +1044,7 @@ private fun StatusChip(text: String) {
         text, color = Snow.Ink, fontSize = 10.sp, textAlign = TextAlign.Center,
         modifier = Modifier
             .padding(top = 8.dp)
-            .snowSurface(RoundedCornerShape(14.dp), elevation = 3.dp)
+            .glassSurface(RoundedCornerShape(14.dp), overCamera = true, shadow = 4.dp)
             .padding(horizontal = 10.dp, vertical = 5.dp)
     )
 }
@@ -1051,12 +1062,12 @@ private fun RoundButton(
     Box(
         modifier
             .size(40.dp)
-            .pressable(role = if (checked != null) Role.Switch else Role.Button, onClick = onClick)
+            .glassPressable(CircleShape, role = if (checked != null) Role.Switch else Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = description
                 if (checked != null) toggleableState = ToggleableState(checked)
             }
-            .snowSurface(CircleShape, elevation = 5.dp, colors = if (active) Snow.Blue else Snow.Frost),
+            .glassSurface(CircleShape, overCamera = true, accent = active, shadow = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         icon(if (active) Snow.White else Snow.Ink)
@@ -1097,8 +1108,8 @@ private fun SettingRow(label: String, checked: Boolean, onCheckedChange: (Boolea
 private fun AspectButton(square: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
-            .pressable(onClick = onClick)
-            .snowSurface(RoundedCornerShape(percent = 50), elevation = 5.dp)
+            .glassPressable(RoundedCornerShape(percent = 50), onClick = onClick)
+            .glassSurface(RoundedCornerShape(percent = 50), shadow = 6.dp)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1119,8 +1130,8 @@ private fun Thumbnail(uri: Uri?, context: Context, onOpen: () -> Unit) {
     Box(
         Modifier
             .size(56.dp)
-            .pressable(onClick = onOpen)
-            .snowSurface(RoundedCornerShape(20.dp), elevation = 5.dp)
+            .glassPressable(RoundedCornerShape(20.dp), onClick = onOpen)
+            .glassSurface(RoundedCornerShape(20.dp), shadow = 6.dp)
             .padding(4.dp),
         contentAlignment = Alignment.Center,
     ) {
