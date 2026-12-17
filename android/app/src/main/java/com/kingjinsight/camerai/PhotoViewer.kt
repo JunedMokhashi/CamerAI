@@ -128,6 +128,8 @@ fun PhotoViewer(onClose: (newest: Uri?, loaded: Boolean) -> Unit) {
     var controls by remember { mutableStateOf(true) }
     var info by remember { mutableStateOf(false) }
     var zoomed by remember { mutableStateOf(false) }
+    // A pinch can begin just after a swipe has, which would leave the pager between two photos.
+    LaunchedEffect(zoomed) { if (zoomed) pager.scrollToPage(pager.currentPage) }
 
     var deleting by remember { mutableStateOf<Uri?>(null) }
     val delete = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
@@ -207,7 +209,11 @@ fun PhotoViewer(onClose: (newest: Uri?, loaded: Boolean) -> Unit) {
                     .snowSurface(RoundedCornerShape(percent = 50), elevation = 5.dp)
                     .padding(horizontal = 14.dp, vertical = 6.dp),
             )
-            Column(Modifier.align(Alignment.BottomCenter).padding(16.dp)) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).padding(16.dp)
+                    // Taps between the options must not reach the photo and hide them.
+                    .pointerInput(Unit) { detectTapGestures { } },
+            ) {
                 if (info) InfoCard(current)
                 Row(
                     Modifier.fillMaxWidth()
