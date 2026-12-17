@@ -927,7 +927,6 @@ private fun AnalyzingDotClusters(modifier: Modifier = Modifier, visible: Boolean
                     if (previous != 0L) {
                         val delta = (now - previous) / 1_000_000_000f
                         clock.floatValue += delta
-                        val target = if (visible) 1f else 0f
                         val duration = if (visible) 0.18f else 0.30f
                         val step = (delta / duration).coerceIn(0f, 1f)
                         opacity.floatValue = if (visible) {
